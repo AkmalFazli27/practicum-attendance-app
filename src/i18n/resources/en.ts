@@ -466,6 +466,8 @@ const en: TranslationResources = {
     rejectNotYetTime: 'Session cannot be opened yet. Wait until the start time.',
     rejectTimeUp: 'Session time has ended; it can no longer be opened.',
     rejectAlreadyClosed: 'A closed session cannot be reopened.',
+    rejectAlreadyOpened: 'This session is already open.',
+    rejectSudahDitutup: 'This session is already closed.',
     rejectNetwork: 'Failed to update session status. Check your connection and try again.',
     summaryPracticum: 'Practicum',
     summaryClassLab: 'Class & Lab',

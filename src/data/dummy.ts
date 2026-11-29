@@ -35,6 +35,9 @@ export type Sesi = {
   qrExpiresAt?: number;
   kelasId?: string;
   pertemuanKe?: number;
+  /** uid asprak yang membuka / menutup sesi */
+  dibukaOleh?: string;
+  ditutupOleh?: string;
 };
 
 export type SesiInput = {
@@ -136,6 +139,8 @@ export type AlasanTolak =
   | 'LAB_BELUM_DIATUR'
   | 'SUDAH_IZIN'
   | 'DI_LUAR_JAM_OPERASIONAL'
+  | 'SUDAH_DIBUKA'
+  | 'SUDAH_DITUTUP'
   | 'TIDAK_BERHAK';
 
 
