@@ -27,6 +27,8 @@ import {
   type ThemeColors,
 } from '@/theme/tokens';
 
+const DEFAULT_RADIUS = 100;
+
 /**
  * Fitur 1: Kelola Lab — Mengatur radius presensi per ruangan laboratorium fisik.
  */
@@ -43,7 +45,9 @@ export default function KelolaRuangLabScreen() {
   const s = useMemo(() => buatGaya(tc), [tc]);
 
   const [selectedId, setSelectedId] = useState<string>('');
-  const [radiusInput, setRadiusInput] = useState<string>('100');
+  const [radiusInput, setRadiusInput] = useState<string>(
+    String(DEFAULT_RADIUS),
+  );
   const [alamatInput, setAlamatInput] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
@@ -53,7 +57,11 @@ export default function KelolaRuangLabScreen() {
 
   useEffect(() => {
     if (!activeRoom) return;
-    setRadiusInput(String(activeRoom.radius));
+    const nilaiAwal =
+      Number.isFinite(activeRoom.radius) && activeRoom.radius >= 0
+        ? activeRoom.radius
+        : DEFAULT_RADIUS;
+    setRadiusInput(String(nilaiAwal));
     setAlamatInput(activeRoom.alamat);
   }, [activeRoom?.id]);
 
@@ -65,29 +73,46 @@ export default function KelolaRuangLabScreen() {
     setSelectedId(id);
     const r = ruanganLabs.find((item) => item.id === id);
     if (r) {
-      setRadiusInput(String(r.radius));
+      const nilaiRadius =
+        Number.isFinite(r.radius) && r.radius >= 0 ? r.radius : DEFAULT_RADIUS;
+      setRadiusInput(String(nilaiRadius));
       setAlamatInput(r.alamat);
     }
   };
 
   const mintaKonfirmasiSimpan = () => {
     if (!activeRoom || saving) return;
-    const nilaiRadius = parseInt(radiusInput, 10);
-    if (Number.isNaN(nilaiRadius) || nilaiRadius < 10 || nilaiRadius > 500) {
+    const bersih = radiusInput.trim();
+    const teksFinal = bersih === '' ? String(DEFAULT_RADIUS) : bersih;
+    if (!/^\d+$/.test(teksFinal)) {
       showToast(
         tx(
-          'Radius presensi harus antara 10 sampai 500 meter.',
-          'Attendance radius must be between 10 and 500 meters.',
+          'Radius presensi harus berupa angka bukan negatif.',
+          'Attendance radius must be a non-negative number.',
         ),
       );
       return;
+    }
+    const nilaiRadius = Number(teksFinal);
+    if (!Number.isSafeInteger(nilaiRadius) || nilaiRadius < 0) {
+      showToast(
+        tx(
+          'Radius presensi harus berupa angka bukan negatif.',
+          'Attendance radius must be a non-negative number.',
+        ),
+      );
+      return;
+    }
+    if (bersih === '') {
+      setRadiusInput(String(DEFAULT_RADIUS));
     }
     setConfirmSaveOpen(true);
   };
 
   const handleSave = async () => {
     if (!activeRoom || saving) return;
-    const nilaiRadius = parseInt(radiusInput, 10);
+    const bersih = radiusInput.trim();
+    const nilaiRadius = bersih === '' ? DEFAULT_RADIUS : Number(bersih);
     setSaving(true);
     try {
       await simpanRadiusRuang(activeRoom.id, {
@@ -137,11 +162,7 @@ export default function KelolaRuangLabScreen() {
             {tx('Pilih Ruangan Laboratorium', 'Select Laboratory Room')}
           </Text>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={s.pillRow}
-          >
+          <View style={s.pillRow}>
             {ruanganLabs.map((room) => {
               const aktif = room.id === activeId;
               return (
@@ -149,30 +170,22 @@ export default function KelolaRuangLabScreen() {
                   key={room.id}
                   accessibilityRole="button"
                   onPress={() => handleSelectRoom(room.id)}
-                  style={[s.roomPill, aktif && s.roomPillActive]}
+                  style={({ pressed }) => [
+                    s.roomPill,
+                    aktif && s.roomPillActive,
+                    pressed && s.pressed,
+                  ]}
                 >
-                  <Text style={[s.roomPillText, aktif && s.roomPillTextActive]}>
+                  <Text
+                    numberOfLines={1}
+                    style={[s.roomPillText, aktif && s.roomPillTextActive]}
+                  >
                     {room.nama}
                   </Text>
-                  <View
-                    style={[
-                      s.roomRadiusBadge,
-                      aktif && s.roomRadiusBadgeActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        s.roomRadiusBadgeText,
-                        aktif && s.roomRadiusBadgeTextActive,
-                      ]}
-                    >
-                      {room.radius} m
-                    </Text>
-                  </View>
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
 
           {activeRoom ? (
             <>
@@ -182,7 +195,7 @@ export default function KelolaRuangLabScreen() {
                   <View style={s.roomIcon}>
                     <Building2 size={20} color={tc.onPrimary} />
                   </View>
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <Text style={s.cardTitle}>{activeRoom.nama}</Text>
                     <View style={s.coordRow}>
                       <MapPin size={12} color={tc.textMuted} />
@@ -209,23 +222,19 @@ export default function KelolaRuangLabScreen() {
 
               {/* Kartu Radius Presensi */}
               <View style={s.card}>
-                <View style={s.radiusTopRow}>
-                  <Text style={s.cardTitle}>
-                    {tx('Radius Presensi', 'Attendance Radius')}
-                  </Text>
-                  <View style={s.valueBadge}>
-                    <Text style={s.valueBadgeText}>
-                      {radiusInput || 0} m
-                    </Text>
-                  </View>
-                </View>
+                <Text style={s.cardTitle}>
+                  {tx('Radius Presensi', 'Attendance Radius')}
+                </Text>
 
                 <View style={s.stepperRow}>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
-                      const cur = parseInt(radiusInput, 10) || 50;
-                      setRadiusInput(String(Math.max(10, cur - 10)));
+                      const parsed = parseInt(radiusInput, 10);
+                      const cur = Number.isNaN(parsed)
+                        ? DEFAULT_RADIUS
+                        : parsed;
+                      setRadiusInput(String(Math.max(0, cur - 10)));
                     }}
                     style={({ pressed }) => [
                       s.stepBtn,
@@ -240,16 +249,20 @@ export default function KelolaRuangLabScreen() {
                     onChangeText={(txt) =>
                       setRadiusInput(txt.replace(/[^\d]/g, ''))
                     }
+                    placeholder={String(DEFAULT_RADIUS)}
+                    placeholderTextColor={tc.textMuted}
                     keyboardType="number-pad"
-                    maxLength={3}
                     style={s.centerInput}
                   />
 
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
-                      const cur = parseInt(radiusInput, 10) || 50;
-                      setRadiusInput(String(Math.min(500, cur + 10)));
+                      const parsed = parseInt(radiusInput, 10);
+                      const cur = Number.isNaN(parsed)
+                        ? DEFAULT_RADIUS
+                        : parsed;
+                      setRadiusInput(String(Math.max(0, cur + 10)));
                     }}
                     style={({ pressed }) => [
                       s.stepBtn,
@@ -258,29 +271,6 @@ export default function KelolaRuangLabScreen() {
                   >
                     <Text style={s.stepBtnText}>+ 10m</Text>
                   </Pressable>
-                </View>
-
-                <View style={s.presetRow}>
-                  {[30, 50, 75, 100, 150].map((r) => {
-                    const aktif = radiusInput === String(r);
-                    return (
-                      <Pressable
-                        key={r}
-                        accessibilityRole="button"
-                        onPress={() => setRadiusInput(String(r))}
-                        style={[s.presetChip, aktif && s.presetChipActive]}
-                      >
-                        <Text
-                          style={[
-                            s.presetChipText,
-                            aktif && s.presetChipTextActive,
-                          ]}
-                        >
-                          {r}m
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
                 </View>
               </View>
 
@@ -367,13 +357,15 @@ const buatGaya = (w: ThemeColors) =>
     },
     pillRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       gap: 8,
     },
     roomPill: {
-      flexDirection: 'row',
+      flex: 1,
+      minWidth: 72,
       alignItems: 'center',
-      gap: 8,
-      paddingHorizontal: 15,
+      justifyContent: 'center',
+      paddingHorizontal: 12,
       paddingVertical: 10,
       borderRadius: radius.pill,
       backgroundColor: w.surface,
@@ -381,36 +373,21 @@ const buatGaya = (w: ThemeColors) =>
       borderColor: w.border,
     },
     roomPillActive: {
-      backgroundColor: w.graphite,
-      borderColor: w.graphite,
+      backgroundColor: w.primarySoft,
+      borderColor: w.primary,
     },
     roomPillText: {
-      fontSize: 14,
+      fontSize: 13,
       fontFamily: fontFamily.semibold,
       color: w.textSecondary,
     },
     roomPillTextActive: {
-      color: w.onGraphite,
+      color: w.textPrimary,
       fontFamily: fontFamily.bold,
-    },
-    roomRadiusBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: 8,
-      backgroundColor: w.surfaceMuted,
-    },
-    roomRadiusBadgeActive: {
-      backgroundColor: w.primary,
-    },
-    roomRadiusBadgeText: {
-      fontSize: 11,
-      fontFamily: fontFamily.bold,
-      color: w.textSecondary,
-    },
-    roomRadiusBadgeTextActive: {
-      color: w.onPrimary,
     },
     card: {
+      width: '100%',
+      overflow: 'hidden',
       backgroundColor: w.surface,
       borderColor: w.border,
       borderWidth: 1,
@@ -436,12 +413,6 @@ const buatGaya = (w: ThemeColors) =>
       fontFamily: fontFamily.bold,
       color: w.textPrimary,
     },
-    cardSubtitle: {
-      ...tipe.caption,
-      color: w.textSecondary,
-      marginTop: 2,
-      lineHeight: 17,
-    },
     coordRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -458,6 +429,8 @@ const buatGaya = (w: ThemeColors) =>
       marginLeft: 4,
     },
     input: {
+      width: '100%',
+      minWidth: 0,
       height: 48,
       borderRadius: 16,
       borderWidth: 1,
@@ -468,35 +441,22 @@ const buatGaya = (w: ThemeColors) =>
       fontFamily: fontFamily.medium,
       color: w.textPrimary,
     },
-    radiusTopRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      justifyContent: 'space-between',
-      gap: 10,
-    },
-    valueBadge: {
-      backgroundColor: w.primary,
-      borderRadius: 10,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-    },
-    valueBadgeText: {
-      fontSize: 11,
-      fontFamily: fontFamily.bold,
-      color: w.onPrimary,
-    },
     stepperRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
+      width: '100%',
     },
     stepBtn: {
-      paddingHorizontal: 16,
-      paddingVertical: 11,
+      flexShrink: 0,
+      height: 46,
+      paddingHorizontal: 14,
       borderRadius: 14,
       backgroundColor: w.surfaceMuted,
       borderWidth: 1,
       borderColor: w.border,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     stepBtnText: {
       fontSize: 13,
@@ -505,41 +465,17 @@ const buatGaya = (w: ThemeColors) =>
     },
     centerInput: {
       flex: 1,
+      minWidth: 0,
       height: 46,
       borderRadius: 16,
       borderWidth: 1,
       borderColor: w.border,
       backgroundColor: w.surfaceMuted,
+      paddingHorizontal: 12,
       textAlign: 'center',
       fontSize: 18,
       fontFamily: fontFamily.bold,
       color: w.textPrimary,
-    },
-    presetRow: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-    presetChip: {
-      flex: 1,
-      paddingVertical: 8,
-      borderRadius: 12,
-      backgroundColor: w.surfaceMuted,
-      borderWidth: 1,
-      borderColor: w.border,
-      alignItems: 'center',
-    },
-    presetChipActive: {
-      backgroundColor: w.graphite,
-      borderColor: w.graphite,
-    },
-    presetChipText: {
-      fontSize: 12,
-      fontFamily: fontFamily.semibold,
-      color: w.textSecondary,
-    },
-    presetChipTextActive: {
-      color: w.onGraphite,
-      fontFamily: fontFamily.bold,
     },
     saveBtn: {
       height: 54,

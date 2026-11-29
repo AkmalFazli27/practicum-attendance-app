@@ -501,6 +501,8 @@ const resources = {
   },
 } as const;
 
+export type LabTranslationResources = (typeof resources)['id']['lab'];
+
 const labI18n = createInstance();
 void labI18n.init({
   resources,
