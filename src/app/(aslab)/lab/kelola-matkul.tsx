@@ -756,6 +756,7 @@ const buatGaya = (w: ThemeColors) =>
     },
     centerInput: {
       flex: 1,
+      minWidth: 0,
       height: 44,
       borderRadius: 14,
       borderWidth: 1,

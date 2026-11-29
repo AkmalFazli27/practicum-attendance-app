@@ -1,4 +1,5 @@
 import 'i18next';
+import type { LabTranslationResources } from '@/components/aslab/lab/i18nLab';
 import type { TranslationResources } from './resources/id';
 
 declare module 'i18next' {
@@ -7,6 +8,7 @@ declare module 'i18next' {
     returnNull: false;
     resources: {
       translation: TranslationResources;
+      lab: LabTranslationResources;
     };
   }
 }

@@ -460,7 +460,7 @@ export const LABS_SEED: Lab[] = [
     alamat: 'Gedung Dekanat FSM UNDIP',
     lat: -7.0490375,
     lng: 110.441484375,
-    radius: 50,
+    radius: 100,
     mataKuliah: 'Pemrograman Web',
     aslabId: 'al1',
     graceMenit: GRACE_DEFAULT_MENIT,
