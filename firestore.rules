@@ -123,15 +123,29 @@ service cloud.firestore {
     // Koleksi sesi praktikum
     match /sesi/{sesiId} {
       allow read: if true;
-      allow create: if (isAsisten() || isAslab()) && jamOperasionalValid();
-      allow delete: if isAsisten() || isAslab();
+
+      // Membuat dan menghapus sesi hanya untuk Aslab. Asprak tidak boleh.
+      allow create: if isAslab() && jamOperasionalValid();
+      allow delete: if isAslab();
 
       // PB-05: sesi yang sudah SELESAI tidak boleh dikembalikan ke status lain.
-      // Jam hanya diperiksa bila jadwal diubah, agar sesi lama tetap dapat dibuka/ditutup.
-      allow update: if (isAsisten() || isAslab())
-                    && !(resource.data.status == 'SELESAI' && request.resource.data.status != 'SELESAI')
-                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['jamMulai', 'jamSelesai'])
-                        || jamOperasionalValid());
+      allow update:
+        // Aslab: boleh mengubah data/jadwal sesi. Jam hanya diperiksa bila jadwal diubah.
+        (isAslab()
+          && !(resource.data.status == 'SELESAI' && request.resource.data.status != 'SELESAI')
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['jamMulai', 'jamSelesai'])
+              || jamOperasionalValid()))
+        // Asprak: hanya buka/tutup sesi dan perbarui QR, dan hanya bila terdaftar
+        // sebagai asprak di lab sesi itu (siapa pun asprak lab itu, bukan hanya pembuat sesi).
+        || (isAsisten()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'qrToken', 'qrExpiresAt', 'dibukaOleh', 'ditutupOleh'])
+          && !(resource.data.status == 'SELESAI' && request.resource.data.status != 'SELESAI')
+          && (!('dibukaOleh' in request.resource.data.diff(resource.data).affectedKeys())
+              || request.resource.data.dibukaOleh == request.auth.uid)
+          && (!('ditutupOleh' in request.resource.data.diff(resource.data).affectedKeys())
+              || request.resource.data.ditutupOleh == request.auth.uid)
+          && isAsprakDiLab(resource.data.get('labId', '')));
     }
 
     // Koleksi kehadiran

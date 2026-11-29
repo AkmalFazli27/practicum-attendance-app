@@ -456,6 +456,8 @@ const id = {
     rejectNotYetTime: 'Sesi belum bisa dibuka. Tunggu sampai jam mulai.',
     rejectTimeUp: 'Waktu sesi sudah berakhir, sesi tidak dapat dibuka.',
     rejectAlreadyClosed: 'Sesi yang sudah ditutup tidak dapat dibuka lagi.',
+    rejectAlreadyOpened: 'Sesi ini sudah dibuka.',
+    rejectSudahDitutup: 'Sesi ini sudah ditutup.',
     rejectNetwork: 'Gagal mengubah status sesi. Periksa koneksi lalu coba lagi.',
     summaryPracticum: 'Praktikum',
     summaryClassLab: 'Kelas & Lab',

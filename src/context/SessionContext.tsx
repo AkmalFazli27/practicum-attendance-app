@@ -147,7 +147,7 @@ export type SessionContextValue = {
   registerUser: (payload: RegisterPayload) => Promise<AuthResult>;
   logout: () => Promise<LogoutResult>;
   openSession: (sesiId: string) => Promise<HasilAksi>;
-  closeSession: (sesiId: string) => Promise<boolean>;
+  closeSession: (sesiId: string) => Promise<HasilAksi>;
   reopenSession: (sesiId: string) => Promise<HasilAksi>;
   renewSessionQr: (sesiId: string) => Promise<HasilAksi>;
   createSession: (input: SesiInput) => Promise<HasilSimpan>;
@@ -243,6 +243,8 @@ function terjemahkanErrorFirestore(
   }
 }
 
+type AlasanAksi = Extract<HasilAksi, { ok: false }>['alasan'];
+
 async function aman(kirim: () => Promise<boolean>): Promise<boolean> {
   try {
     return await kirim();
@@ -270,6 +272,8 @@ function mapSesi(id: string, d: Record<string, any>): Sesi {
     qrExpiresAt: typeof d.qrExpiresAt === 'number' ? d.qrExpiresAt : undefined,
     kelasId: d.kelasId || undefined,
     pertemuanKe: typeof d.pertemuanKe === 'number' ? d.pertemuanKe : undefined,
+    dibukaOleh: typeof d.dibukaOleh === 'string' ? d.dibukaOleh : undefined,
+    ditutupOleh: typeof d.ditutupOleh === 'string' ? d.ditutupOleh : undefined,
   };
 }
 
@@ -1311,40 +1315,86 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return snap.exists() ? mapSesi(snap.id, snap.data()) : undefined;
   };
 
-  const openSession = async (sesiId: string): Promise<HasilAksi> => {
+  const adalahPengelolaSesi = () =>
+    currentUser?.peran === 'asisten' || currentUser?.peran === 'aslab';
+
+  // Buka sesi secara atomik: status dibaca dan ditulis dalam satu transaksi,
+  // sehingga dua asprak yang menekan tombol bersamaan tidak saling menimpa.
+  // bolehSudahDibuka hanya true untuk reopenSession (memperbarui QR sesi yang sudah dibuka).
+  const bukaSesiAtomik = async (
+    sesiId: string,
+    bolehSudahDibuka: boolean,
+  ): Promise<HasilAksi> => {
+    if (!currentUser || !adalahPengelolaSesi()) {
+      return { ok: false, alasan: 'TIDAK_BERHAK' };
+    }
+    type Hasil =
+      | { ok: true; target: Sesi; qrToken: string; qrExpiresAt: number }
+      | { ok: false; alasan: AlasanAksi };
     try {
-      const target = await bacaSesi(sesiId);
-      if (!target) return { ok: false, alasan: 'SESI_TIDAK_DIBUKA' };
       const now = sekarang();
-      const alasan = alasanTidakBisaDibuka(target, now);
-      if (alasan) return { ok: false, alasan };
-      if (!dalamJamOperasional(target)) {
-        return { ok: false, alasan: 'DI_LUAR_JAM_OPERASIONAL' };
-      }
-      const qrToken = buatQrToken();
-      const qrExpiresAt = hitungQrExpiresAt(target, now);
+      const periksa = (cur: Sesi): AlasanAksi | null => {
+        if (cur.status === 'DIBUKA' && !bolehSudahDibuka) return 'SUDAH_DIBUKA';
+        const alasan = alasanTidakBisaDibuka(cur, now);
+        if (alasan) return alasan;
+        if (!dalamJamOperasional(cur)) return 'DI_LUAR_JAM_OPERASIONAL';
+        return null;
+      };
+
+      let hasil: Hasil;
       if (isFirebaseConfigured) {
-        await updateDoc(doc(db, 'sesi', sesiId), {
-          status: 'DIBUKA',
-          qrToken,
-          qrExpiresAt,
+        const ref = doc(db, 'sesi', sesiId);
+        hasil = await runTransaction<Hasil>(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return { ok: false, alasan: 'SESI_TIDAK_DIBUKA' };
+          const cur = mapSesi(snap.id, snap.data());
+          const alasan = periksa(cur);
+          if (alasan) return { ok: false, alasan };
+          const qrToken = buatQrToken();
+          const qrExpiresAt = hitungQrExpiresAt(cur, now);
+          tx.update(ref, {
+            status: 'DIBUKA',
+            qrToken,
+            qrExpiresAt,
+            dibukaOleh: currentUser.id,
+          });
+          return { ok: true, target: cur, qrToken, qrExpiresAt };
         });
       } else {
+        const cur = sesi.find((s) => s.id === sesiId);
+        if (!cur) return { ok: false, alasan: 'SESI_TIDAK_DIBUKA' };
+        const alasan = periksa(cur);
+        if (alasan) return { ok: false, alasan };
+        const qrToken = buatQrToken();
+        const qrExpiresAt = hitungQrExpiresAt(cur, now);
         setSesi((prev) =>
           prev.map((s) =>
             s.id === sesiId
-              ? { ...s, status: 'DIBUKA', qrToken, qrExpiresAt }
+              ? { ...s, status: 'DIBUKA', qrToken, qrExpiresAt, dibukaOleh: currentUser.id }
               : s,
           ),
         );
+        hasil = { ok: true, target: cur, qrToken, qrExpiresAt };
       }
-      const notifOk = target.status === 'DIBUKA' ? true : await aman(() => notifySesiDibuka({ ...target, status: 'DIBUKA', qrToken, qrExpiresAt }));
+
+      if (!hasil.ok) return hasil;
+      // Notifikasi hanya dikirim setelah transaksi berhasil dan hanya untuk pembukaan pertama.
+      const { target, qrToken, qrExpiresAt } = hasil;
+      const notifOk =
+        target.status === 'DIBUKA'
+          ? true
+          : await aman(() =>
+              notifySesiDibuka({ ...target, status: 'DIBUKA', qrToken, qrExpiresAt }),
+            );
       return { ok: true, notifGagal: !notifOk };
     } catch (err: any) {
       setError(terjemahkanErrorFirestore(err, 'Gagal membuka sesi praktikum.'));
       return { ok: false, alasan: 'JARINGAN' };
     }
   };
+
+  const openSession = (sesiId: string): Promise<HasilAksi> =>
+    bukaSesiAtomik(sesiId, false);
 
   const renewSessionQr = async (sesiId: string): Promise<HasilAksi> => {
     if (!currentUser || currentUser.peran !== 'asisten') {
@@ -1383,20 +1433,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const closeSession = async (sesiId: string): Promise<boolean> => {
-    if (isFirebaseConfigured) {
-      try {
-        await updateDoc(doc(db, 'sesi', sesiId), { status: 'SELESAI' });
-        return true;
-      } catch (err: any) {
-        setError(terjemahkanErrorFirestore(err, 'Gagal menutup sesi praktikum.'));
-        return false;
-      }
+  const closeSession = async (sesiId: string): Promise<HasilAksi> => {
+    if (!currentUser || !adalahPengelolaSesi()) {
+      return { ok: false, alasan: 'TIDAK_BERHAK' };
     }
-    setSesi((prev) =>
-      prev.map((s) => (s.id === sesiId ? { ...s, status: 'SELESAI' } : s)),
-    );
-    return true;
+    try {
+      if (isFirebaseConfigured) {
+        const ref = doc(db, 'sesi', sesiId);
+        return await runTransaction<HasilAksi>(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return { ok: false, alasan: 'SESI_TIDAK_DIBUKA' };
+          if (snap.data().status === 'SELESAI') {
+            return { ok: false, alasan: 'SUDAH_DITUTUP' };
+          }
+          tx.update(ref, { status: 'SELESAI', ditutupOleh: currentUser.id });
+          return { ok: true };
+        });
+      }
+      const cur = sesi.find((s) => s.id === sesiId);
+      if (!cur) return { ok: false, alasan: 'SESI_TIDAK_DIBUKA' };
+      if (cur.status === 'SELESAI') return { ok: false, alasan: 'SUDAH_DITUTUP' };
+      setSesi((prev) =>
+        prev.map((s) =>
+          s.id === sesiId
+            ? { ...s, status: 'SELESAI', ditutupOleh: currentUser.id }
+            : s,
+        ),
+      );
+      return { ok: true };
+    } catch (err: any) {
+      setError(terjemahkanErrorFirestore(err, 'Gagal menutup sesi praktikum.'));
+      return { ok: false, alasan: 'JARINGAN' };
+    }
   };
 
   const reopenSession = async (sesiId: string): Promise<HasilAksi> => {
@@ -1406,7 +1474,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (hitungStatusEfektif(target, sekarang()) === 'SELESAI') {
         return { ok: false, alasan: 'SESI_SUDAH_DITUTUP' };
       }
-      return openSession(sesiId);
+      return bukaSesiAtomik(sesiId, true);
     } catch (err: any) {
       setError(
         terjemahkanErrorFirestore(err, 'Gagal membuka kembali sesi praktikum.'),
@@ -1416,8 +1484,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
 
   const createSession = async (input: SesiInput): Promise<HasilSimpan> => {
-    if (!currentUser || (currentUser.peran !== 'asisten' && currentUser.peran !== 'aslab')) {
-      return { ok: false, alasan: 'Hanya asisten atau aslab yang dapat menambahkan sesi.' };
+    if (currentUser?.peran !== 'aslab') {
+      return { ok: false, alasan: 'Hanya aslab yang dapat menambahkan sesi.' };
     }
 
     setErrorAksi(null);
@@ -1490,6 +1558,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     sesiId: string,
     input: Partial<SesiInput>,
   ): Promise<HasilSimpan> => {
+    if (currentUser?.peran !== 'aslab') {
+      return { ok: false, alasan: 'Hanya aslab yang dapat mengubah sesi.' };
+    }
     setErrorAksi(null);
     const target = sesi.find((s) => s.id === sesiId);
     const patch: Record<string, any> = {};
@@ -1566,6 +1637,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteSession = async (sesiId: string): Promise<boolean> => {
+    if (currentUser?.peran !== 'aslab') return false;
     if (isFirebaseConfigured) {
       try {
         // Hapus seluruh dokumen anak (kehadiran & izin) beserta dokumen sesi dalam satu batch

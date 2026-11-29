@@ -16,6 +16,9 @@ const KEY_TOLAK: Partial<Record<AlasanTolak, string>> = {
   BELUM_WAKTUNYA: 'asprak.rejectNotYetTime',
   WAKTU_HABIS: 'asprak.rejectTimeUp',
   SESI_SUDAH_DITUTUP: 'asprak.rejectAlreadyClosed',
+  SUDAH_DIBUKA: 'asprak.rejectAlreadyOpened',
+  SUDAH_DITUTUP: 'asprak.rejectSudahDitutup',
+  TIDAK_BERHAK: 'asprak.aksiActionError',
   SESI_TIDAK_DIBUKA: 'asprak.sessionNotFound',
   DI_LUAR_JAM_OPERASIONAL: 'asprak.aksiOutOfHours',
   JARINGAN: 'asprak.rejectNetwork',
@@ -91,10 +94,15 @@ export function useAksiSesi(onTidakDitemukan?: () => void) {
       return;
     }
 
-    const berhasil = await closeSession(sesiId);
+    const hasilTutup = await closeSession(sesiId);
     setLoading(false);
     setTarget(null);
-    showToast(berhasil ? copyMap.tutup.toast : t('asprak.aksiActionError'));
+    if (!hasilTutup.ok) {
+      const key = KEY_TOLAK[hasilTutup.alasan];
+      showToast(key ? t(key as any) : t('asprak.aksiActionError'));
+      return;
+    }
+    showToast(copyMap.tutup.toast);
   }
 
   const isTutup = tampil?.aksi === 'tutup';
@@ -117,19 +125,19 @@ export function useAksiSesi(onTidakDitemukan?: () => void) {
       summary={
         sesiTampil
           ? [
-              {
-                label: t('asprak.summaryPracticum'),
-                value: sesiTampil.namaPraktikum,
-              },
-              {
-                label: t('asprak.summaryClassLab'),
-                value: `${sesiTampil.kelas} · ${sesiTampil.lab}`,
-              },
-              {
-                label: t('asprak.summarySchedule'),
-                value: `${formatHariTanggalSingkat(sesiTampil.tanggal)}, ${titikJam(sesiTampil.jamMulai)}`,
-              },
-            ]
+            {
+              label: t('asprak.summaryPracticum'),
+              value: sesiTampil.namaPraktikum,
+            },
+            {
+              label: t('asprak.summaryClassLab'),
+              value: `${sesiTampil.kelas} · ${sesiTampil.lab}`,
+            },
+            {
+              label: t('asprak.summarySchedule'),
+              value: `${formatHariTanggalSingkat(sesiTampil.tanggal)}, ${titikJam(sesiTampil.jamMulai)}`,
+            },
+          ]
           : []
       }
       onConfirm={konfirmasi}
