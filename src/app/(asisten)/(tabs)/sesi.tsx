@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 
 import { SinkronGuard } from '@/components/asisten/SyncState';
 import { useAksiSesi } from '@/components/asisten/useAksiSesi';
@@ -12,13 +13,13 @@ import { useSession } from '@/context/SessionContext';
 import { colors, layout, spacing, type } from '@/theme/tokens';
 
 export default function SesiAsistenScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { currentUser, getKehadiranSesi, getIzinSesi } = useSession();
-  const { themeColors, language } = usePreferences();
-  const isEn = language === 'en';
+  const { sesiSaya } = useSesiAsprak();
+  const { themeColors } = usePreferences();
   const { mulai, sheet } = useAksiSesi();
   const { statusEfektif, aksiUtama } = useStatusSesi();
-  const { sesiSaya } = useSesiAsprak();
 
   if (!currentUser) return null;
 
@@ -33,27 +34,21 @@ export default function SesiAsistenScreen() {
       >
         <View style={styles.pageTitle}>
           <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
-            {isEn ? 'MANAGE' : 'KELOLA'}
+            {t('asprak.manageKicker')}
           </Text>
           <Text style={[styles.h1, { color: themeColors.textPrimary }]}>
-            {isEn ? 'Practicum sessions' : 'Sesi praktikum'}
+            {t('asprak.sessionsTitle')}
           </Text>
           <Text style={[styles.sub, { color: themeColors.textSecondary }]}>
-            {isEn
-              ? 'Open, close, and monitor every session.'
-              : 'Buka, tutup, dan pantau setiap sesi.'}
+            {t('asprak.sessionsSubMonitor')}
           </Text>
         </View>
 
         <SinkronGuard adaData={sesiSaya.length > 0}>
           {sesiSaya.length === 0 ? (
             <EmptyState
-              judul={isEn ? 'No sessions yet' : 'Belum ada sesi'}
-              pesan={
-                isEn
-                  ? 'Sessions scheduled by the lab assistant will appear here.'
-                  : 'Sesi yang dijadwalkan oleh Aslab akan tampil di sini.'
-              }
+              judul={t('asprak.emptySessionsTitle')}
+              pesan={t('asprak.emptySessionsBodyAslab')}
             />
           ) : (
             <View style={styles.list}>
@@ -86,7 +81,7 @@ export default function SesiAsistenScreen() {
                           disabled={!aksi.aktif}
                           onPress={() => mulai(s.id, 'buka')}
                         >
-                          {isEn ? 'Open' : 'Buka'}
+                          {t('asprak.openBtn')}
                         </Tombol>
                       )}
                       {aksi.jenis === 'tutup' && (
@@ -95,7 +90,7 @@ export default function SesiAsistenScreen() {
                           style={styles.smallBtn}
                           onPress={() => mulai(s.id, 'tutup')}
                         >
-                          {isEn ? 'Close' : 'Tutup'}
+                          {t('asprak.closeBtn')}
                         </Tombol>
                       )}
                       <Tombol
@@ -103,7 +98,7 @@ export default function SesiAsistenScreen() {
                         style={styles.smallBtn}
                         onPress={() => bukaDetail(s.id)}
                       >
-                        Detail
+                        {t('asprak.detailBtn')}
                       </Tombol>
                     </View>
                   </View>
