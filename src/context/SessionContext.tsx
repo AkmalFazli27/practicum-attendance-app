@@ -1869,6 +1869,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (izinTarget && izinTarget.status !== 'MENUNGGU') {
       return { ok: false, alasan: 'Pengajuan izin ini sudah diputuskan.' };
     }
+    if (izinTarget && izinTarget.praktikanId === currentUser.id) {
+      return { ok: false, alasan: 'Kamu tidak dapat memeriksa izin milikmu sendiri.' };
+    }
+    if (
+      izinTarget &&
+      currentUser.nim &&
+      (izinTarget.nimPraktikan ?? '').trim() === currentUser.nim.trim()
+    ) {
+      return {
+        ok: false,
+        alasan: 'Izin ini milik pemilik NIM yang sama denganmu, tidak dapat kamu periksa.',
+      };
+    }
+    const sesiIzin = sesi.find((s) => s.id === izinTarget?.sesiId);
+    if (
+      isFirebaseConfigured &&
+      sesiIzin &&
+      !keanggotaanLab.some(
+        (k) => k.uid === currentUser.id && k.labId === sesiIzin.labId && k.peran === 'asprak',
+      )
+    ) {
+      return { ok: false, alasan: 'Kamu bukan asprak di lab sesi ini.' };
+    }
     const waktuKeputusan = nowLocalISO();
     const patch = {
       status,
@@ -2130,11 +2153,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const cariUser = (b: { nim?: string; email?: string }) => {
       const nim = (b.nim ?? '').trim();
       const email = (b.email ?? '').trim().toLowerCase();
-      return mergedUsers.find(
+      const cocok = mergedUsers.filter(
         (u) =>
           (nim && (u.nim ?? '').trim() === nim) ||
           (email && (u.email ?? '').trim().toLowerCase() === email),
       );
+      // NIM yang sama bisa dimiliki dua akun (asprak dan praktikan): pilih yang perannya sesuai.
+      return cocok.find((u) => u.peran === peranAkun) ?? cocok[0];
     };
 
     const gagal: HasilBulk['gagal'] = [];
@@ -2154,6 +2179,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       if (u.peran !== peranAkun) {
         gagal.push({ baris: nomor, alasan: `Akun ini berperan ${u.peran}, bukan ${peran}.` });
+        return;
+      }
+      const uidSama = new Set(
+        mergedUsers
+          .filter((x) => x.id === u.id || (u.nim && x.nim === u.nim))
+          .map((x) => x.id),
+      );
+      if (
+        mk &&
+        keanggotaanLab.some((k) => uidSama.has(k.uid) && k.mataKuliah === mk && k.peran !== peran)
+      ) {
+        gagal.push({
+          baris: nomor,
+          alasan: 'Konflik peran: NIM ini sudah memiliki peran berlawanan pada mata kuliah ini.',
+        });
         return;
       }
       if (dalamFile.has(u.id)) {
