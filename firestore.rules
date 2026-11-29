@@ -33,7 +33,14 @@ service cloud.firestore {
       return userExists() && getUserData().peran == 'aslab';
     }
 
-        function labValid() {
+    // Asprak hanya sah di lab tempat ia terdaftar (keanggotaanLab/{labId}_{uid}, peran 'asprak').
+    function isAsprakDiLab(labId) {
+      return isAuthenticated() && labId is string && labId != ''
+          && exists(/databases/$(database)/documents/keanggotaanLab/$(labId + '_' + request.auth.uid))
+          && get(/databases/$(database)/documents/keanggotaanLab/$(labId + '_' + request.auth.uid)).data.peran == 'asprak';
+    }
+
+    function labValid() {
       let d = request.resource.data;
       return d.nama is string && d.nama.size() > 0
           && d.lat is number && d.lat >= -90 && d.lat <= 90
@@ -160,10 +167,13 @@ service cloud.firestore {
                     && getSesiData(request.resource.data.sesiId).status != 'SELESAI'
                     && !exists(/databases/$(database)/documents/kehadiran/$(izinId));
 
-      allow update: if isAsisten()
+      // Hanya asprak di lab sesi tersebut, dan tidak boleh memeriksa izin miliknya sendiri.
+            allow update: if isAsisten()
                     && resource.data.status == 'MENUNGGU'
                     && (request.resource.data.status == 'DITERIMA' || request.resource.data.status == 'DITOLAK')
-                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'waktuKeputusan', 'reviewedAt', 'reviewedBy']);
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'waktuKeputusan', 'reviewedAt', 'reviewedBy'])
+                    && resource.data.praktikanId != request.auth.uid
+                    && isAsprakDiLab(getSesiData(resource.data.sesiId).get('labId', ''));
 
       allow delete: if isAsisten();
     }
@@ -195,15 +205,15 @@ service cloud.firestore {
                          'nominal', 'menitTerlambat', 'status', 'dibuatPada'
                        ]);
 
-      // Asisten membebaskan denda bila izin sesi yang sama sudah DITERIMA.
+      // Asprak lab terkait membebaskan denda bila izin sesi yang sama sudah DITERIMA.
       allow update: if isAsisten()
                     && resource.data.status in ['UNPAID', 'FAILED']
                     && request.resource.data.status == 'DIBEBASKAN'
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'izinId'])
                     && request.resource.data.izinId == resource.data.sesiId + '_' + resource.data.praktikanId
-                    && get(/databases/$(database)/documents/izin/$(request.resource.data.izinId)).data.status == 'DITERIMA';
-                    // Setelah asprak terdaftar di keanggotaanLab: hapus ';' di baris atas, lalu aktifkan baris ini:
-                    // && exists(/databases/$(database)/documents/keanggotaanLab/$(resource.data.labId + '_' + request.auth.uid));
+                    && get(/databases/$(database)/documents/izin/$(request.resource.data.izinId)).data.status == 'DITERIMA'
+                    && resource.data.praktikanId != request.auth.uid
+                    && isAsprakDiLab(resource.data.labId);
 
       allow delete: if false;
     }
@@ -219,7 +229,24 @@ service cloud.firestore {
     match /keanggotaanLab/{keanggotaanId} {
       allow read: if isAsisten() || isAslab()
                   || (isAuthenticated() && resource.data.uid == request.auth.uid);
-      allow write: if isAslab();
+      // Satu dokumen per anggota per lab: ID wajib {labId}_{uid}, sehingga satu uid
+      // tidak dapat memegang dua peran sekaligus di lab yang sama.
+      // Catatan: rules tidak dapat melakukan query, jadi konflik peran lintas lab pada
+      // mata kuliah yang sama dicegah di klien (addAnggotaBulk dan validasi layar P2).
+      allow create: if isAslab()
+                    && request.resource.data.uid is string
+                    && request.resource.data.labId is string
+                    && keanggotaanId == request.resource.data.labId + '_' + request.resource.data.uid
+                    && request.resource.data.peran in ['praktikan', 'asprak']
+                    && exists(/databases/$(database)/documents/labs/$(request.resource.data.labId));
+
+      // Peran anggota tidak dapat dibalik pada dokumen yang sudah ada.
+      allow update: if isAslab()
+                    && request.resource.data.peran == resource.data.peran
+                    && request.resource.data.uid == resource.data.uid
+                    && request.resource.data.labId == resource.data.labId;
+
+      allow delete: if isAslab();
     }
   }
 }
