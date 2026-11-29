@@ -1518,8 +1518,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         target.status === 'DIBUKA'
           ? true
           : await aman(() =>
-              notifySesiDibuka({ ...target, status: 'DIBUKA', qrToken, qrExpiresAt }),
-            );
+            notifySesiDibuka({ ...target, status: 'DIBUKA', qrToken, qrExpiresAt }),
+          );
       return { ok: true, notifGagal: !notifOk };
     } catch (err: any) {
       setError(terjemahkanErrorFirestore(err, 'Gagal membuka sesi praktikum.'));
@@ -2247,23 +2247,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       reviewedBy: currentUser.id,
     };
 
-    try {
-      if (isFirebaseConfigured) {
-        await updateDoc(doc(db, 'izin', izinId), patch);
-      } else {
-        setIzin((prev) =>
-          prev.map((item) =>
-            item.id === izinId ? { ...item, ...patch, waktuKeputusan } : item,
-          ),
-        );
+    // FR-40: izin diterima membebaskan tagihan yang belum dibayar.
+    if (status === 'DITERIMA' && izinTarget && isFirebaseConfigured) {
+      try {
+        const refTagihan = doc(db, 'tagihan', izinId); // id tagihan = id izin = {sesiId}_{praktikanId}
+        const snapTagihan = await getDoc(refTagihan);
+        if (
+          snapTagihan.exists() &&
+          ['UNPAID', 'FAILED'].includes(snapTagihan.data().status)
+        ) {
+          await updateDoc(refTagihan, { status: 'DIBEBASKAN', izinId });
+        }
+      } catch {
+        // Keputusan izin sudah tersimpan; kegagalan membebaskan tidak membatalkannya.
       }
-    } catch (err: any) {
-      const pesan = terjemahkanErrorFirestore(
-        err,
-        'Gagal menyimpan keputusan pemeriksaan izin.',
-      );
-      setError(pesan);
-      return { ok: false, alasan: pesan };
     }
 
     const notifOk = izinTarget
