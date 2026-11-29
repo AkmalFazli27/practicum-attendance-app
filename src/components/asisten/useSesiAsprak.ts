@@ -21,9 +21,12 @@ export function useSesiAsprak() {
       ? labs.filter((l) => labIds.has(l.id))
       : labs;
 
-    const bolehKelola = (s: Sesi): boolean =>
-      !!uid &&
-      (pakaiKeanggotaan ? !!s.labId && labIds.has(s.labId) : s.asistenId === uid);
+    // Sprint 4: asprak pengampu ditentukan lewat sesi.asprakIds (2 asprak per kelas).
+    const bolehKelola = (s: Sesi): boolean => {
+      if (!uid) return false;
+      if (s.asprakIds && s.asprakIds.length > 0) return s.asprakIds.includes(uid);
+      return pakaiKeanggotaan ? !!s.labId && labIds.has(s.labId) : s.asistenId === uid;
+    };
 
     const sesiSaya = sesi
       .filter(bolehKelola)

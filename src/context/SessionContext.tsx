@@ -19,6 +19,7 @@ import {
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -53,6 +54,8 @@ import {
   type Koordinat,
   type Lab,
   type Keanggotaan,
+  type MataKuliah,
+  type KelasPraktikum,
   type Tagihan,
   type Pembayaran,
   type HasilBulk,
@@ -92,6 +95,10 @@ export type HasilSimpan =
   | { ok: true; sesi?: Sesi; notifGagal?: boolean }
   | { ok: false; alasan: string };
 
+export type HasilSesiBulk =
+  | { ok: true; dibuat: number; dilewati: { tanggal: string; alasan: string }[] }
+  | { ok: false; alasan: string };
+
 export type AuthResult =
   | { ok: true; user: User }
   | { ok: false; alasan: string };
@@ -124,6 +131,8 @@ export type SessionContextValue = {
   users: User[];
   currentUser: User | null;
   labs: Lab[];
+  mataKuliahList: MataKuliah[];
+  kelasPraktikum: KelasPraktikum[];
   updateLab: (
     labId: string,
     data: {
@@ -135,7 +144,7 @@ export type SessionContextValue = {
       mataKuliah?: string;
       graceMenit?: number;
       dendaNominal?: number;
-    },
+    } & Partial<Lab>,
   ) => Promise<boolean>;
   savePushToken: (token: string) => Promise<void>;
   getStatusEfektif: (sesi: Sesi) => StatusSesi;
@@ -151,6 +160,7 @@ export type SessionContextValue = {
   reopenSession: (sesiId: string) => Promise<HasilAksi>;
   renewSessionQr: (sesiId: string) => Promise<HasilAksi>;
   createSession: (input: SesiInput) => Promise<HasilSimpan>;
+  createSesiBulk: (items: SesiInput[]) => Promise<HasilSesiBulk>;
   updateSession: (
     sesiId: string,
     input: Partial<SesiInput>,
@@ -179,10 +189,18 @@ export type SessionContextValue = {
   tagihan: Tagihan[];
   pembayaran: Pembayaran[];
   deleteLab: (labId: string) => Promise<boolean>;
-  createLab: (input: Omit<Lab, 'id'>) => Promise<{ ok: true; labId: string } | { ok: false; alasan: string }>;
+  createLab: (input: Omit<Lab, 'id'> & { asprakIds?: string[] }) => Promise<{ ok: true; labId: string } | { ok: false; alasan: string }>;
   createLabsBulk: (mataKuliah: string, baris: Omit<Lab, 'id'>[]) => Promise<HasilBulk>;
   addAnggotaBulk: (labId: string, peran: Keanggotaan['peran'], baris: { nim?: string; email?: string }[]) => Promise<HasilBulk>;
   pindahAnggota: (uid: string, dariLabId: string, keLabId: string) => Promise<{ ok: true } | { ok: false; alasan: string }>;
+  simpanMataKuliah: (input: {
+    nama: string;
+    jumlahPertemuan: number;
+    graceMenit: number;
+    dendaNominal: number;
+  }) => Promise<{ ok: true; sesiGagal?: string } | { ok: false; alasan: string }>;
+  hapusMataKuliah: (mataKuliahId: string) => Promise<boolean>;
+  hapusAnggota: (kelasId: string, uid: string) => Promise<boolean>;
   mulaiPembayaran: (tagihanId: string) => Promise<{ ok: true; redirectUrl: string; orderId: string } | { ok: false; alasan: string }>;
   sinkronPembayaran: (orderId: string) => Promise<void>;
   getRingkasanLab: (rentang: Rentang) => RingkasanLab;
@@ -265,7 +283,13 @@ function mapSesi(id: string, d: Record<string, any>): Sesi {
     jamMulai: d.jamMulai || '',
     jamSelesai: d.jamSelesai || '',
     kapasitas: typeof d.kapasitas === 'number' ? d.kapasitas : 30,
-    asistenId: d.asistenId || '',
+    asistenId: d.asistenId || (Array.isArray(d.asprakIds) ? d.asprakIds[0] : '') || '',
+    asprakIds: Array.isArray(d.asprakIds)
+      ? d.asprakIds.filter((x: unknown): x is string => typeof x === 'string')
+      : undefined,
+    mataKuliahId: typeof d.mataKuliahId === 'string' ? d.mataKuliahId : undefined,
+    graceMenit: typeof d.graceMenit === 'number' ? d.graceMenit : undefined,
+    dendaNominal: typeof d.dendaNominal === 'number' ? d.dendaNominal : undefined,
     status: d.status || 'TERJADWAL',
     deskripsi: d.deskripsi || '',
     qrToken: typeof d.qrToken === 'string' ? d.qrToken : undefined,
@@ -343,6 +367,78 @@ function mapKeanggotaan(id: string, d: Record<string, any>): Keanggotaan {
     uid: d.uid || '',
     peran: d.peran === 'asprak' ? 'asprak' : 'praktikan',
     mataKuliah: d.mataKuliah || '',
+  };
+}
+
+function mapMataKuliah(id: string, d: Record<string, any>): MataKuliah {
+  return {
+    id,
+    nama: d.nama || '',
+    jumlahPertemuan: Number(d.jumlahPertemuan) || 8,
+    graceMenit: typeof d.graceMenit === 'number' ? d.graceMenit : GRACE_DEFAULT_MENIT,
+    dendaNominal: typeof d.dendaNominal === 'number' ? d.dendaNominal : DENDA_DEFAULT_NOMINAL,
+    createdBy: typeof d.createdBy === 'string' ? d.createdBy : undefined,
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+  };
+}
+
+function mapKelasPraktikum(id: string, d: Record<string, any>): KelasPraktikum {
+  return {
+    id,
+    mataKuliahId: d.mataKuliahId || '',
+    mataKuliahNama: d.mataKuliahNama || '',
+    kodeKelas: d.kodeKelas || '',
+    namaKelas: d.namaKelas || '',
+    labId: d.labId || '',
+    labNama: d.labNama || '',
+    hariRutin: Number(d.hariRutin) || 0,
+    jamMulai: d.jamMulai || '',
+    jamSelesai: d.jamSelesai || '',
+    tanggalMulai: d.tanggalMulai || '',
+    jumlahPertemuan: Number(d.jumlahPertemuan) || 8,
+    graceMenit: typeof d.graceMenit === 'number' ? d.graceMenit : GRACE_DEFAULT_MENIT,
+    dendaNominal: typeof d.dendaNominal === 'number' ? d.dendaNominal : DENDA_DEFAULT_NOMINAL,
+    asprakIds: Array.isArray(d.asprakIds)
+      ? d.asprakIds.filter((x: unknown): x is string => typeof x === 'string')
+      : [],
+    createdBy: typeof d.createdBy === 'string' ? d.createdBy : undefined,
+    updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+  };
+}
+
+/** keanggotaanKelas dipetakan ke bentuk lama: labId = id kelas (layar lama tidak berubah). */
+function mapKeanggotaanKelas(id: string, d: Record<string, any>): Keanggotaan {
+  return {
+    id,
+    labId: d.kelasId || '',
+    uid: d.uid || '',
+    peran: d.peran === 'asprak' ? 'asprak' : 'praktikan',
+    mataKuliah: d.mataKuliahNama || '',
+  };
+}
+
+/** Kelas praktikum diproyeksikan ke bentuk Lab lama (koordinat/radius dari ruangan fisik). */
+function kelasKeLab(k: KelasPraktikum, ruangan: Lab[]): Lab {
+  const r = ruangan.find((x) => x.id === k.labId);
+  return {
+    id: k.id,
+    nama: k.namaKelas,
+    alamat: r?.alamat ?? '',
+    lat: r?.lat ?? 0,
+    lng: r?.lng ?? 0,
+    radius: r?.radius ?? 100,
+    mataKuliah: k.mataKuliahNama,
+    ruanganLab: k.labNama || r?.nama,
+    ruanganLabId: k.labId,
+    kodeKelas: k.kodeKelas,
+    hariRutin: k.hariRutin,
+    jamMulai: k.jamMulai,
+    jamSelesai: k.jamSelesai,
+    tanggalMulai: k.tanggalMulai,
+    jumlahPertemuan: k.jumlahPertemuan,
+    graceMenit: k.graceMenit,
+    dendaNominal: k.dendaNominal,
+    aslabId: k.createdBy,
   };
 }
 
@@ -468,8 +564,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [izin, setIzin] = useState<Izin[]>(
     isFirebaseConfigured ? [] : IZIN_SEED,
   );
-  const [labs, setLabs] = useState<Lab[]>(
+  // labsFisik = ruangan fisik. `labs` yang dibaca layar = ruangan + kelas (diproyeksikan ke bentuk Lab lama).
+  const [labsFisik, setLabs] = useState<Lab[]>(
     isFirebaseConfigured ? [] : LABS_SEED,
+  );
+  const [mataKuliahList, setMataKuliahList] = useState<MataKuliah[]>([]);
+  const [kelasList, setKelasList] = useState<KelasPraktikum[]>([]);
+  // Ref agar fungsi yang dipanggil tepat setelah kelas dibuat tidak memakai daftar kelas yang basi.
+  const kelasRef = useRef<KelasPraktikum[]>([]);
+  kelasRef.current = kelasList;
+  const labs = useMemo<Lab[]>(
+    () => [...labsFisik, ...kelasList.map((k) => kelasKeLab(k, labsFisik))],
+    [labsFisik, kelasList],
   );
   const [tagihan, setTagihan] = useState<Tagihan[]>([]);
   const [pembayaran, setPembayaran] = useState<Pembayaran[]>([]);
@@ -780,6 +886,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         );
       },
     );
+    const unsubscribeMataKuliah = onSnapshot(
+      collection(db, 'mataKuliah'),
+      (snapshot) => {
+        setMataKuliahList(
+          snapshot.docs
+            .map((d) => mapMataKuliah(d.id, d.data()))
+            .sort((a, b) => a.nama.localeCompare(b.nama)),
+        );
+      },
+      (err) => {
+        setError(terjemahkanErrorFirestore(err, 'Gagal memuat data mata kuliah.'));
+      },
+    );
+    const unsubscribeKelas = onSnapshot(
+      collection(db, 'kelasPraktikum'),
+      (snapshot) => {
+        setKelasList(
+          snapshot.docs
+            .map((d) => mapKelasPraktikum(d.id, d.data()))
+            .sort((a, b) => a.namaKelas.localeCompare(b.namaKelas)),
+        );
+      },
+      (err) => {
+        setError(terjemahkanErrorFirestore(err, 'Gagal memuat data kelas praktikum.'));
+      },
+    );
 
     // Asisten menyinkronkan seluruh kehadiran; praktikan hanya menyinkronkan kehadirannya sendiri
     const kehadiranQuery = isAsistenRole
@@ -881,12 +1013,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ? query(collection(db, 'pembayaran'))
       : query(collection(db, 'pembayaran'), where('praktikanId', '==', uid));
     const keanggotaanQuery = isAsistenRole
-      ? query(collection(db, 'keanggotaanLab'))
-      : query(collection(db, 'keanggotaanLab'), where('uid', '==', uid));
+      ? query(collection(db, 'keanggotaanKelas'))
+      : query(collection(db, 'keanggotaanKelas'), where('uid', '==', uid));
     const unsubscribeKeanggotaan = onSnapshot(
       keanggotaanQuery,
       (snapshot) => {
-        setKeanggotaanLab(snapshot.docs.map((d) => mapKeanggotaan(d.id, d.data())));
+        setKeanggotaanLab(snapshot.docs.map((d) => mapKeanggotaanKelas(d.id, d.data())));
       },
       (err) => {
         setError(terjemahkanErrorFirestore(err, 'Gagal menyinkronkan keanggotaan lab.'));
@@ -910,6 +1042,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       unsubscribeTagihan();
       unsubscribePembayaran();
       unsubscribeKeanggotaan();
+      unsubscribeMataKuliah();
+      unsubscribeKelas();
     };
   }, [currentUser?.id, currentUser?.peran, syncVersion]);
 
@@ -1513,6 +1647,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return { ok: false, alasan: bentrok.alasan };
     }
 
+    const kelasSesi = input.kelasId ? kelasList.find((k) => k.id === input.kelasId) : undefined;
+    const asprakIdsSesi =
+      input.asprakIds && input.asprakIds.length > 0
+        ? input.asprakIds
+        : kelasSesi && kelasSesi.asprakIds.length > 0
+          ? kelasSesi.asprakIds
+          : [input.asistenId || currentUser.id];
+    const mataKuliahIdSesi = input.mataKuliahId ?? kelasSesi?.mataKuliahId;
     const sesiBaruData = {
       namaPraktikum: input.namaPraktikum.trim(),
       topik: (input.topik || '').trim(),
@@ -1523,7 +1665,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       jamMulai: input.jamMulai.trim(),
       jamSelesai: input.jamSelesai.trim(),
       kapasitas: input.kapasitas || 30,
-      asistenId: input.asistenId || currentUser.id,
+      asistenId: asprakIdsSesi[0],
+      asprakIds: asprakIdsSesi,
+      graceMenit: input.graceMenit ?? kelasSesi?.graceMenit ?? GRACE_DEFAULT,
+      dendaNominal: input.dendaNominal ?? kelasSesi?.dendaNominal ?? DENDA_DEFAULT,
+      ...(mataKuliahIdSesi ? { mataKuliahId: mataKuliahIdSesi } : {}),
       ...(input.kelasId ? { kelasId: input.kelasId } : {}),
       ...(input.pertemuanKe ? { pertemuanKe: input.pertemuanKe } : {}),
       status: 'TERJADWAL' as const,
@@ -1552,6 +1698,112 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
     setSesi((prev) => [sesiBaru, ...prev]);
     return { ok: true, sesi: sesiBaru };
+  };
+
+  // Menulis banyak sesi (pertemuan 1..N satu kelas) dalam satu batch.
+  // Tiap sesi divalidasi seperti createSession; yang tidak lolos dilewati dan
+  // dilaporkan, supaya kegagalan tidak diam-diam.
+  const createSesiBulk = async (items: SesiInput[]): Promise<HasilSesiBulk> => {
+    if (currentUser?.peran !== 'aslab') {
+      return { ok: false, alasan: 'Hanya aslab yang dapat menambahkan sesi.' };
+    }
+    if (items.length === 0) return { ok: true, dibuat: 0, dilewati: [] };
+    setErrorAksi(null);
+
+    const kelasId = items[0].kelasId;
+    let kelasSesi = kelasId ? kelasRef.current.find((k) => k.id === kelasId) : undefined;
+    if (!kelasSesi && kelasId && isFirebaseConfigured) {
+      // Kelas baru dibuat: snapshot listener bisa belum sampai. Baca langsung.
+      try {
+        const snapKelas = await getDoc(doc(db, 'kelasPraktikum', kelasId));
+        if (snapKelas.exists()) {
+          kelasSesi = mapKelasPraktikum(snapKelas.id, snapKelas.data());
+        }
+      } catch {
+        // dilanjutkan dengan nilai dari input
+      }
+    }
+
+    const diterima: Sesi[] = [];
+    const dilewati: { tanggal: string; alasan: string }[] = [];
+    const batch = isFirebaseConfigured ? writeBatch(db) : null;
+
+    for (const input of items) {
+      const cek = validasiJadwal(input, sekarang());
+      if (!cek.ok) {
+        dilewati.push({ tanggal: input.tanggal, alasan: cek.alasan });
+        continue;
+      }
+      const labDipilih = labs.find((l) => l.id === input.labId);
+      const bentrok = cariBentrokJadwal(
+        {
+          tanggal: input.tanggal.trim(),
+          jamMulai: input.jamMulai.trim(),
+          jamSelesai: input.jamSelesai.trim(),
+          kelas: input.kelas,
+          labId: input.labId,
+          lab: labDipilih?.ruanganLab ?? labDipilih?.nama ?? input.lab,
+          asistenId: currentUser.id,
+        },
+        [...sesi, ...diterima],
+      );
+      if (!bentrok.ok) {
+        dilewati.push({ tanggal: input.tanggal, alasan: bentrok.alasan });
+        continue;
+      }
+      const asprakIdsSesi =
+        input.asprakIds && input.asprakIds.length > 0
+          ? input.asprakIds
+          : kelasSesi && kelasSesi.asprakIds.length > 0
+            ? kelasSesi.asprakIds
+            : [input.asistenId || currentUser.id];
+      const mataKuliahIdSesi = input.mataKuliahId ?? kelasSesi?.mataKuliahId;
+      const data = {
+        namaPraktikum: input.namaPraktikum.trim(),
+        topik: (input.topik || '').trim(),
+        kelas: input.kelas.trim().toUpperCase(),
+        lab: labDipilih?.ruanganLab ?? labDipilih?.nama ?? (input.lab ?? '').trim(),
+        labId: input.labId || '',
+        tanggal: input.tanggal.trim(),
+        jamMulai: input.jamMulai.trim(),
+        jamSelesai: input.jamSelesai.trim(),
+        kapasitas: input.kapasitas || 30,
+        asistenId: asprakIdsSesi[0],
+        asprakIds: asprakIdsSesi,
+        graceMenit: input.graceMenit ?? kelasSesi?.graceMenit ?? GRACE_DEFAULT,
+        dendaNominal: input.dendaNominal ?? kelasSesi?.dendaNominal ?? DENDA_DEFAULT,
+        ...(mataKuliahIdSesi ? { mataKuliahId: mataKuliahIdSesi } : {}),
+        ...(input.kelasId ? { kelasId: input.kelasId } : {}),
+        ...(input.pertemuanKe ? { pertemuanKe: input.pertemuanKe } : {}),
+        status: 'TERJADWAL' as const,
+        deskripsi: input.deskripsi.trim(),
+      };
+      if (batch) {
+        const ref = input.id ? doc(db, 'sesi', input.id) : doc(collection(db, 'sesi'));
+        batch.set(ref, data);
+        diterima.push({ id: ref.id, ...data });
+      } else {
+        diterima.push({ id: input.id ?? `sesi-${Date.now()}-${diterima.length}`, ...data });
+      }
+    }
+
+    if (diterima.length === 0) return { ok: true, dibuat: 0, dilewati };
+    try {
+      if (batch) {
+        await batch.commit();
+      } else {
+        setSesi((prev) => [...diterima, ...prev]);
+      }
+    } catch (err: any) {
+      return {
+        ok: false,
+        alasan: terjemahkanErrorFirestore(
+          err,
+          'Gagal menulis sesi pertemuan. Periksa koneksi Anda.',
+        ),
+      };
+    }
+    return { ok: true, dibuat: diterima.length, dilewati };
   };
 
   const updateSession = async (
@@ -1771,6 +2023,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const denda = hitungKeterlambatan(sesiData as Sesi, labData, now);
         tx.set(doc(db, 'kehadiran', docId), {
           sesiId,
+          ...(sesiData?.kelasId ? { kelasId: sesiData.kelasId } : {}),
+          ...(sesiData?.labId ? { labId: sesiData.labId } : {}),
           praktikanId: user.id,
           namaPraktikan: user.nama,
           nimPraktikan: user.nim || '',
@@ -1788,6 +2042,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           tx.set(doc(db, 'tagihan', docId), {
             praktikanId: user.id,
             sesiId,
+            ...(sesiData?.kelasId ? { kelasId: sesiData.kelasId } : {}),
             labId: sesiData?.labId ?? '',
             kehadiranId: docId,
             nominal: denda.nominal,
@@ -1981,11 +2236,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (
       isFirebaseConfigured &&
       sesiIzin &&
-      !keanggotaanLab.some(
-        (k) => k.uid === currentUser.id && k.labId === sesiIzin.labId && k.peran === 'asprak',
-      )
+      !(sesiIzin.asprakIds ?? []).includes(currentUser.id)
     ) {
-      return { ok: false, alasan: 'Kamu bukan asprak di lab sesi ini.' };
+      return { ok: false, alasan: 'Kamu bukan asprak pengampu sesi ini.' };
     }
     const waktuKeputusan = nowLocalISO();
     const patch = {
@@ -2069,7 +2322,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     if (isFirebaseConfigured) {
       try {
-        await updateDoc(doc(db, 'labs', labId), patch);
+        if (kelasList.some((k) => k.id === labId)) {
+          const kp: Record<string, any> = { updatedAt: nowLocalISO() };
+          if (typeof patch.nama === 'string') kp.namaKelas = patch.nama;
+          if (typeof patch.mataKuliah === 'string' && patch.mataKuliah) kp.mataKuliahNama = patch.mataKuliah;
+          ['kodeKelas', 'hariRutin', 'jamMulai', 'jamSelesai', 'tanggalMulai', 'jumlahPertemuan', 'graceMenit', 'dendaNominal'].forEach((key) => {
+            if (patch[key] !== undefined) kp[key] = patch[key];
+          });
+          if (patch.ruanganLabId) {
+            kp.labId = patch.ruanganLabId;
+            if (patch.ruanganLab) kp.labNama = patch.ruanganLab;
+          }
+          await updateDoc(doc(db, 'kelasPraktikum', labId), kp);
+          return true;
+        }
+        await updateDoc(doc(db, 'labs', labId), {
+          ...(typeof patch.nama === 'string' ? { nama: patch.nama } : {}),
+          ...(typeof patch.alamat === 'string' ? { alamat: patch.alamat } : {}),
+          lat: patch.lat,
+          lng: patch.lng,
+          radius: patch.radius,
+          updatedAt: nowLocalISO(),
+        });
         return true;
       } catch (err: any) {
         setError(terjemahkanErrorFirestore(err, 'Gagal menyimpan data laboratorium.'));
@@ -2142,6 +2416,116 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         (l.mataKuliah ?? '').trim().toLowerCase() === mataKuliah.toLowerCase(),
     );
 
+  // Mata kuliah = master aturan seragam (koleksi mataKuliah). Perubahan
+  // diteruskan ke kelas turunannya dan sesi kelas yang masih TERJADWAL.
+  const simpanMataKuliah = async (input: {
+    nama: string;
+    jumlahPertemuan: number;
+    graceMenit: number;
+    dendaNominal: number;
+  }): Promise<{ ok: true; sesiGagal?: string } | { ok: false; alasan: string }> => {
+    if (currentUser?.peran !== 'aslab') return { ok: false, alasan: 'TIDAK_BERHAK' };
+    const nama = input.nama.trim();
+    if (!nama) return { ok: false, alasan: 'DATA_TIDAK_VALID' };
+    const lama = mataKuliahList.find(
+      (m) => m.nama.trim().toLowerCase() === nama.toLowerCase(),
+    );
+    const aturan = {
+      jumlahPertemuan: input.jumlahPertemuan,
+      graceMenit: input.graceMenit,
+      dendaNominal: input.dendaNominal,
+    };
+    if (!isFirebaseConfigured) {
+      const id = lama?.id ?? `mk-${Date.now()}`;
+      setMataKuliahList((prev) =>
+        lama
+          ? prev.map((m) => (m.id === id ? { ...m, nama, ...aturan } : m))
+          : [...prev, { id, nama, ...aturan }],
+      );
+      return { ok: true };
+    }
+    const refMk = lama ? doc(db, 'mataKuliah', lama.id) : doc(collection(db, 'mataKuliah'));
+    const idKelas = kelasList.filter((k) => k.mataKuliahId === refMk.id).map((k) => k.id);
+    try {
+      const batch = writeBatch(db);
+      batch.set(refMk, {
+        nama,
+        ...aturan,
+        createdBy: lama?.createdBy ?? currentUser.id,
+        updatedAt: nowLocalISO(),
+      });
+      idKelas.forEach((id) =>
+        batch.update(doc(db, 'kelasPraktikum', id), { ...aturan, updatedAt: nowLocalISO() }),
+      );
+      await batch.commit();
+    } catch (err: any) {
+      return { ok: false, alasan: kodeGagalTulis(err) };
+    }
+
+    // Sesi kelas yang belum berjalan ikut memakai aturan baru (presensi membaca dari sesi).
+    const sesiTarget = sesi.filter(
+      (x) => x.kelasId && idKelas.includes(x.kelasId) && x.status === 'TERJADWAL',
+    );
+    if (sesiTarget.length === 0) return { ok: true };
+    try {
+      const batchSesi = writeBatch(db);
+      sesiTarget.forEach((x) =>
+        batchSesi.update(doc(db, 'sesi', x.id), {
+          graceMenit: input.graceMenit,
+          dendaNominal: input.dendaNominal,
+        }),
+      );
+      await batchSesi.commit();
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: true, sesiGagal: kodeGagalTulis(err) };
+    }
+  };
+
+  const hapusMataKuliah = async (mataKuliahId: string): Promise<boolean> => {
+    if (currentUser?.peran !== 'aslab') return false;
+    const idKelas = kelasList.filter((k) => k.mataKuliahId === mataKuliahId).map((k) => k.id);
+    if (!isFirebaseConfigured) {
+      setMataKuliahList((prev) => prev.filter((m) => m.id !== mataKuliahId));
+      setKeanggotaanLab((prev) => prev.filter((k) => !idKelas.includes(k.labId)));
+      setSesi((prev) => prev.filter((x) => !(x.kelasId && idKelas.includes(x.kelasId))));
+      return true;
+    }
+    try {
+      for (const id of idKelas) {
+        const [anggota, sesiKelas] = await Promise.all([
+          getDocs(query(collection(db, 'keanggotaanKelas'), where('kelasId', '==', id))),
+          getDocs(query(collection(db, 'sesi'), where('kelasId', '==', id))),
+        ]);
+        const batch = writeBatch(db);
+        anggota.docs.forEach((d) => batch.delete(d.ref));
+        sesiKelas.docs.forEach((d) => batch.delete(d.ref));
+        batch.delete(doc(db, 'kelasPraktikum', id));
+        await batch.commit();
+      }
+      await deleteDoc(doc(db, 'mataKuliah', mataKuliahId));
+      return true;
+    } catch (err: any) {
+      setError(terjemahkanErrorFirestore(err, 'Gagal menghapus mata kuliah.'));
+      return false;
+    }
+  };
+
+  const hapusAnggota = async (kelasId: string, uid: string): Promise<boolean> => {
+    if (currentUser?.peran !== 'aslab') return false;
+    if (!isFirebaseConfigured) {
+      setKeanggotaanLab((prev) => prev.filter((k) => !(k.labId === kelasId && k.uid === uid)));
+      return true;
+    }
+    try {
+      await deleteDoc(doc(db, 'keanggotaanKelas', `${kelasId}_${uid}`));
+      return true;
+    } catch (err: any) {
+      setError(terjemahkanErrorFirestore(err, 'Gagal mengeluarkan anggota dari kelas.'));
+      return false;
+    }
+  };
+
   const deleteLab = async (labId: string): Promise<boolean> => {
     if (currentUser?.peran !== 'aslab') return false;
     if (!isFirebaseConfigured) {
@@ -2150,15 +2534,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return true;
     }
     try {
-      const [anggota, sesiLab] = await Promise.all([
-        getDocs(query(collection(db, 'keanggotaanLab'), where('labId', '==', labId))),
-        getDocs(query(collection(db, 'sesi'), where('labId', '==', labId))),
-      ]);
-      const batch = writeBatch(db);
-      anggota.docs.forEach((d) => batch.delete(d.ref));
-      sesiLab.docs.forEach((d) => batch.delete(d.ref));
-      batch.delete(doc(db, 'labs', labId));
-      await batch.commit();
+      if (kelasList.some((k) => k.id === labId)) {
+        const [anggota, sesiKelas] = await Promise.all([
+          getDocs(query(collection(db, 'keanggotaanKelas'), where('kelasId', '==', labId))),
+          getDocs(query(collection(db, 'sesi'), where('kelasId', '==', labId))),
+        ]);
+        const batch = writeBatch(db);
+        anggota.docs.forEach((d) => batch.delete(d.ref));
+        sesiKelas.docs.forEach((d) => batch.delete(d.ref));
+        batch.delete(doc(db, 'kelasPraktikum', labId));
+        await batch.commit();
+        return true;
+      }
+      if (kelasList.some((k) => k.labId === labId)) {
+        setError(msg('Ruangan masih dipakai kelas praktikum.', 'This room is still used by a class.'));
+        return false;
+      }
+      await deleteDoc(doc(db, 'labs', labId));
       return true;
     } catch (err: any) {
       setError(terjemahkanErrorFirestore(err, 'Gagal menghapus lab.'));
@@ -2167,7 +2559,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
 
   const createLab = async (
-    input: Omit<Lab, 'id'>,
+    input: Omit<Lab, 'id'> & { asprakIds?: string[] },
   ): Promise<{ ok: true; labId: string } | { ok: false; alasan: string }> => {
     if (currentUser?.peran !== 'aslab') return { ok: false, alasan: 'TIDAK_BERHAK' };
     const v = normalisasiLab(input);
@@ -2181,8 +2573,74 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return { ok: true, labId: id };
     }
     try {
-      const ref = await addDoc(collection(db, 'labs'), data);
-      return { ok: true, labId: ref.id };
+      const mkNama = (v.data.mataKuliah ?? '').trim();
+      if (!mkNama) {
+        // Ruangan fisik murni
+        const refRuang = await addDoc(collection(db, 'labs'), {
+          nama: v.data.nama,
+          alamat: v.data.alamat,
+          lat: v.data.lat,
+          lng: v.data.lng,
+          radius: v.data.radius,
+          updatedAt: nowLocalISO(),
+        });
+        return { ok: true, labId: refRuang.id };
+      }
+
+      // Kelas praktikum: butuh ruangan fisik, jadwal rutin, dan tepat 2 asprak.
+      const ruanganId = input.ruanganLabId;
+      const ruangan = labsFisik.find((l) => l.id === ruanganId);
+      const asprakIds = Array.from(new Set(input.asprakIds ?? []));
+      if (
+        !ruangan ||
+        asprakIds.length !== 2 ||
+        typeof v.data.hariRutin !== 'number' ||
+        !v.data.jamMulai ||
+        !v.data.jamSelesai
+      ) {
+        return { ok: false, alasan: 'DATA_TIDAK_VALID' };
+      }
+      const mkLama = mataKuliahList.find(
+        (m) => m.nama.trim().toLowerCase() === mkNama.toLowerCase(),
+      );
+      const jumlahPertemuan = mkLama?.jumlahPertemuan ?? v.data.jumlahPertemuan ?? 8;
+      const graceMenit = mkLama?.graceMenit ?? v.data.graceMenit;
+      const dendaNominal = mkLama?.dendaNominal ?? v.data.dendaNominal;
+      const batch = writeBatch(db);
+      let mataKuliahId = mkLama?.id;
+      if (!mataKuliahId) {
+        const refMk = doc(collection(db, 'mataKuliah'));
+        mataKuliahId = refMk.id;
+        batch.set(refMk, {
+          nama: mkNama,
+          jumlahPertemuan,
+          graceMenit,
+          dendaNominal,
+          createdBy: currentUser.id,
+          updatedAt: nowLocalISO(),
+        });
+      }
+      const refKelas = doc(collection(db, 'kelasPraktikum'));
+      batch.set(refKelas, {
+        mataKuliahId,
+        mataKuliahNama: mkNama,
+        kodeKelas: v.data.kodeKelas ?? '',
+        namaKelas: v.data.nama,
+        labId: ruangan.id,
+        labNama: input.ruanganLab || ruangan.nama,
+        hariRutin: v.data.hariRutin,
+        jamMulai: v.data.jamMulai,
+        jamSelesai: v.data.jamSelesai,
+        tanggalMulai: v.data.tanggalMulai ?? '',
+        jumlahPertemuan,
+        graceMenit,
+        dendaNominal,
+        asprakIds,
+        createdBy: currentUser.id,
+        updatedAt: nowLocalISO(),
+      });
+      await batch.commit();
+      return { ok: true, labId: refKelas.id };
     } catch (err: any) {
       return { ok: false, alasan: kodeGagalTulis(err) };
     }
@@ -2210,9 +2668,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const gagal: HasilBulk['gagal'] = [];
     const sah: { baris: number; data: LabTervalidasi & { aslabId: string } }[] = [];
     const namaTerpakai = new Set(
-      labs
-        .filter((l) => (l.mataKuliah ?? '').trim().toLowerCase() === mk.toLowerCase())
-        .map((l) => l.nama.trim().toLowerCase()),
+      labsFisik.map((l) => l.nama.trim().toLowerCase()),
     );
 
     baris.forEach((b, i) => {
@@ -2243,7 +2699,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const potong = sah.slice(i, i + 500);
       try {
         const batch = writeBatch(db);
-        potong.forEach((s) => batch.set(doc(collection(db, 'labs')), s.data));
+        potong.forEach((s) =>
+          batch.set(doc(collection(db, 'labs')), {
+            nama: s.data.nama,
+            alamat: s.data.alamat,
+            lat: s.data.lat,
+            lng: s.data.lng,
+            radius: s.data.radius,
+            updatedAt: nowLocalISO(),
+          }),
+        );
         await batch.commit();
         berhasil += potong.length;
       } catch (err: any) {
@@ -2264,9 +2729,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       gagal: baris.map((_, i) => ({ baris: i + 1, alasan })),
     });
     if (currentUser?.peran !== 'aslab') return semuaGagal('TIDAK_BERHAK');
-    const lab = labs.find((l) => l.id === labId);
+    let kelasTarget = kelasRef.current.find((k) => k.id === labId);
+    if (!kelasTarget && isFirebaseConfigured) {
+      // Kelas baru dibuat: snapshot listener bisa belum sampai. Baca langsung dari Firestore.
+      try {
+        const snapKelas = await getDoc(doc(db, 'kelasPraktikum', labId));
+        if (snapKelas.exists()) kelasTarget = mapKelasPraktikum(snapKelas.id, snapKelas.data());
+      } catch {
+        // dibiarkan: ditangani oleh pengecekan di bawah
+      }
+    }
+    const lab =
+      labs.find((l) => l.id === labId) ??
+      (kelasTarget ? kelasKeLab(kelasTarget, labsFisik) : undefined);
     if (!lab) return semuaGagal('DATA_TIDAK_VALID');
     const mk = lab.mataKuliah ?? '';
+    if (isFirebaseConfigured && !kelasTarget) return semuaGagal('DATA_TIDAK_VALID');
     const peranAkun = peran === 'asprak' ? 'asisten' : 'praktikan';
 
     const cariUser = (b: { nim?: string; email?: string }) => {
@@ -2364,12 +2842,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         const batch = writeBatch(db);
         potong.forEach((s) =>
-          batch.set(doc(db, 'keanggotaanLab', `${labId}_${s.uid}`), {
-            labId,
+          batch.set(doc(db, 'keanggotaanKelas', `${labId}_${s.uid}`), {
+            kelasId: labId,
+            mataKuliahId: kelasTarget?.mataKuliahId ?? '',
+            mataKuliahNama: mk,
             uid: s.uid,
             peran,
-            mataKuliah: mk,
-            dibuatPada: nowLocalISO(),
+            createdAt: nowLocalISO(),
           }),
         );
         await batch.commit();
@@ -2409,9 +2888,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return await runTransaction<{ ok: true } | { ok: false; alasan: string }>(
         db,
         async (tx) => {
-          const refLama = doc(db, 'keanggotaanLab', `${dariLabId}_${uid}`);
-          const refBaru = doc(db, 'keanggotaanLab', `${keLabId}_${uid}`);
-          const tujuan = await tx.get(doc(db, 'labs', keLabId));
+          const refLama = doc(db, 'keanggotaanKelas', `${dariLabId}_${uid}`);
+          const refBaru = doc(db, 'keanggotaanKelas', `${keLabId}_${uid}`);
+          const tujuan = await tx.get(doc(db, 'kelasPraktikum', keLabId));
           const baru = await tx.get(refBaru);
           const lama = await tx.get(refLama);
           if (!tujuan.exists()) return { ok: false, alasan: 'LAB_TUJUAN_TIDAK_DITEMUKAN' };
@@ -2419,11 +2898,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (!lama.exists()) return { ok: false, alasan: 'ANGGOTA_TIDAK_DITEMUKAN' };
           tx.delete(refLama);
           tx.set(refBaru, {
-            labId: keLabId,
+            kelasId: keLabId,
+            mataKuliahId: tujuan.data().mataKuliahId || '',
+            mataKuliahNama: tujuan.data().mataKuliahNama || lama.data().mataKuliahNama || '',
             uid,
             peran: lama.data().peran,
-            mataKuliah: tujuan.data().mataKuliah || lama.data().mataKuliah || '',
-            dibuatPada: nowLocalISO(),
+            createdAt: nowLocalISO(),
           });
           return { ok: true };
         },
@@ -2477,6 +2957,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       users: mergedUsers,
       currentUser,
       labs,
+      mataKuliahList,
+      kelasPraktikum: kelasList,
       sesi,
       kehadiran,
       izin,
@@ -2492,6 +2974,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       reopenSession,
       renewSessionQr,
       createSession,
+      createSesiBulk,
       updateSession,
       deleteSession,
       markAttendance,
@@ -2512,6 +2995,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       createLabsBulk,
       addAnggotaBulk,
       pindahAnggota,
+      simpanMataKuliah,
+      hapusMataKuliah,
+      hapusAnggota,
       mulaiPembayaran,
       sinkronPembayaran,
       getRingkasanLab,
@@ -2524,6 +3010,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       mergedUsers,
       currentUser,
       labs,
+      mataKuliahList,
+      kelasList,
       sesi,
       kehadiran,
       izin,

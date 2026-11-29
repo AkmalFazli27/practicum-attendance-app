@@ -76,10 +76,20 @@ type Input = {
 };
 
 function praktikanPerLab(i: Input, lab: Lab): Set<string> {
+  // Anggota tersimpan per kelas; cari kelas yang punya sesi di ruangan ini.
+  const kelasIds = new Set(
+    i.sesi
+      .filter((s) => cocokLab(s, lab) && s.kelasId)
+      .map((s) => s.kelasId as string),
+  );
   if (i.keanggotaanLab.length > 0) {
     return new Set(
       i.keanggotaanLab
-        .filter((k) => k.labId === lab.id && k.peran === 'praktikan')
+        .filter(
+          (k) =>
+            (k.labId === lab.id || kelasIds.has(k.labId)) &&
+            k.peran === 'praktikan',
+        )
         .map((k) => k.uid),
     );
   }
@@ -94,10 +104,14 @@ function praktikanPerLab(i: Input, lab: Lab): Set<string> {
 
 function bagianKeuangan(i: Input, batas: { dari: string; sampai: string }): Keuangan {
   const labIds = new Set(i.labs.map((l) => l.id));
+  // Tagihan dicocokkan lewat sesi juga, karena tagihan.labId bisa id kelas atau ruangan.
+  const sesiMilik = new Set(
+    i.sesi.filter((s) => s.labId && labIds.has(s.labId)).map((s) => s.id),
+  );
   const baris: BarisDenda[] = i.tagihan
     .filter(
       (t) =>
-        labIds.has(t.labId) &&
+        (labIds.has(t.labId) || sesiMilik.has(t.sesiId)) &&
         dalamRentang(String(t.dibuatPada).slice(0, 10), batas),
     )
     .map((t) => ({

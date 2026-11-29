@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { BookOpen, CalendarClock, MapPin } from 'lucide-react-native';
+import { CalendarClock, MapPin } from 'lucide-react-native';
 
 import { SheetModal, StatusBadge, Tombol } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
@@ -87,14 +87,6 @@ export function LabInfoSheet({ lab, visible, onClose }: LabInfoSheetProps) {
     >
       {lab ? (
         <>
-          <View style={styles.mkPill}>
-            <BookOpen size={14} color={themeColors.sesiDibukaFg} />
-            <Text style={styles.mkText} numberOfLines={2}>
-              {lab.mataKuliah?.trim()
-                ? teks.mataKuliah(lab.mataKuliah.trim())
-                : teks.mataKuliahBelumDiatur}
-            </Text>
-          </View>
 
           <View style={styles.lokasiRow}>
             <MapPin size={16} color={themeColors.textMuted} />
@@ -105,15 +97,6 @@ export function LabInfoSheet({ lab, visible, onClose }: LabInfoSheetProps) {
                   ? teks.radiusPresensi(lab.radius)
                   : teks.radiusBelumDiatur}
               </Text>
-              {typeof lab.graceMenit === 'number' &&
-              typeof lab.dendaNominal === 'number' ? (
-                <Text style={styles.lokasiRadius}>
-                  {teks.graceDanDenda(
-                    lab.graceMenit,
-                    `Rp${lab.dendaNominal.toLocaleString('id-ID')}`,
-                  )}
-                </Text>
-              ) : null}
             </View>
           </View>
 
