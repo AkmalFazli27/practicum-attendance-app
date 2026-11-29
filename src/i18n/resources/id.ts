@@ -278,8 +278,6 @@ const id = {
     addSessionAria: 'Tambah sesi praktikum baru',
     noActiveSessionBody: 'Buka salah satu sesi terjadwal saat kegiatan praktikum dimulai.',
     emptySessionsTitle: 'Belum ada sesi',
-    sessionsSubMonitor: 'Buka, tutup, dan pantau setiap sesi.',
-    emptySessionsBodyAslab: 'Sesi yang dijadwalkan oleh Aslab akan tampil di sini.',
     emptySessionsBody: 'Buat sesi praktikum baru untuk mulai mengelola presensi.',
     emptySessionsBodyAslab: 'Jadwal sesi praktikum yang diatur Aslab untuk kelasmu akan tampil di sini.',
     createFirstSessionBtn: 'Buat Sesi Pertama',

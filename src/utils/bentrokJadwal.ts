@@ -38,9 +38,9 @@ export function cariBentrokJadwal(
     const waktu = `${s.jamMulai}–${s.jamSelesai}`;
 
     const labSama =
-      baru.labId && s.labId
-        ? baru.labId === s.labId
-        : norm(baru.lab) !== '' && norm(baru.lab) === norm(s.lab);
+      norm(baru.lab) !== '' && norm(s.lab) !== ''
+        ? norm(baru.lab) === norm(s.lab)
+        : !!baru.labId && baru.labId === s.labId;
     if (labSama) {
       return {
         ok: false,
