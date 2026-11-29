@@ -131,7 +131,7 @@ service cloud.firestore {
       // PB-05: sesi yang sudah SELESAI tidak boleh dikembalikan ke status lain.
       allow update:
         // Aslab: boleh mengubah data/jadwal sesi. Jam hanya diperiksa bila jadwal diubah.
-        (isAslab()
+      if (isAslab()
           && !(resource.data.status == 'SELESAI' && request.resource.data.status != 'SELESAI')
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['jamMulai', 'jamSelesai'])
               || jamOperasionalValid()))
