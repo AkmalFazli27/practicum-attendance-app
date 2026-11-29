@@ -33,6 +33,8 @@ export type Sesi = {
   qrToken?: string;
   /** Epoch ms batas waktu berlaku QR (maks. 15 menit atau jam selesai sesi) */
   qrExpiresAt?: number;
+  kelasId?: string;
+  pertemuanKe?: number;
 };
 
 export type SesiInput = {
@@ -46,6 +48,10 @@ export type SesiInput = {
   jamSelesai: string;
   deskripsi: string;
   kapasitas?: number;
+  id?: string;
+  asistenId?: string;
+  kelasId?: string;
+  pertemuanKe?: number;
 };
 
 export type Kehadiran = {
@@ -103,6 +109,12 @@ export type Lab = {
   aslabId?: string;
   graceMenit?: number;
   dendaNominal?: number;
+  ruanganLabId?: string;
+  kodeKelas?: string;
+  hariRutin?: number;
+  jamMulai?: string;
+  jamSelesai?: string;
+  tanggalMulai?: string;
 };
 
 export type Koordinat = {

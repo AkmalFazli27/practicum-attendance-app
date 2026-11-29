@@ -50,6 +50,12 @@ service cloud.firestore {
           && d.dendaNominal is int && d.dendaNominal > 0;
     }
 
+    function jadwalKelasValid() {
+      let d = request.resource.data;
+      return (!('jumlahPertemuan' in d) || (d.jumlahPertemuan is int && d.jumlahPertemuan > 0))
+          && (!('hariRutin' in d) || (d.hariRutin is int && d.hariRutin >= 0 && d.hariRutin <= 6));
+    }
+
     // FR-48: sesi hanya pada jam operasional lab 07:00-20:00 WIB (format HH:mm).
     function jamOperasionalValid() {
       let d = request.resource.data;
@@ -101,26 +107,28 @@ service cloud.firestore {
                         && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
                         && request.resource.data.radius is number
                         && request.resource.data.radius > 0)
-                    || (isAslab() && labValid());
+                    || (isAslab() && labValid() && jadwalKelasValid());
 
-      allow create: if isAslab() && labValid()
+      allow create: if isAslab() && labValid() && jadwalKelasValid()
                     && request.resource.data.keys().hasOnly([
                          'nama', 'alamat', 'mataKuliah', 'lat', 'lng', 'radius',
-                         'graceMenit', 'dendaNominal', 'aslabId'
+                         'graceMenit', 'dendaNominal', 'aslabId',
+                         'ruanganLab', 'ruanganLabId', 'kodeKelas', 'jumlahPertemuan',
+                         'hariRutin', 'jamMulai', 'jamSelesai', 'tanggalMulai'
                        ]);
 
-      allow delete: if false;
+      allow delete: if isAslab();
     }
 
     // Koleksi sesi praktikum
     match /sesi/{sesiId} {
       allow read: if true;
-      allow create: if isAsisten() && jamOperasionalValid();
-      allow delete: if isAsisten();
+      allow create: if (isAsisten() || isAslab()) && jamOperasionalValid();
+      allow delete: if isAsisten() || isAslab();
 
       // PB-05: sesi yang sudah SELESAI tidak boleh dikembalikan ke status lain.
       // Jam hanya diperiksa bila jadwal diubah, agar sesi lama tetap dapat dibuka/ditutup.
-      allow update: if isAsisten()
+      allow update: if (isAsisten() || isAslab())
                     && !(resource.data.status == 'SELESAI' && request.resource.data.status != 'SELESAI')
                     && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['jamMulai', 'jamSelesai'])
                         || jamOperasionalValid());
@@ -150,7 +158,7 @@ service cloud.firestore {
                          'kelasPraktikan', 'waktuHadir', 'lat', 'lng', 'jarak', 'akurasi',
                          'statusKehadiran', 'menitTerlambat', 'tagihanId'
                        ]);
-      allow update, delete: if isAsisten();
+      allow update, delete: if isAsisten() || isAslab();
     }
 
     // Koleksi izin
@@ -175,7 +183,7 @@ service cloud.firestore {
                     && resource.data.praktikanId != request.auth.uid
                     && isAsprakDiLab(getSesiData(resource.data.sesiId).get('labId', ''));
 
-      allow delete: if isAsisten();
+      allow delete: if isAsisten() || isAslab();
     }
 
         // Koleksi tagihan denda keterlambatan

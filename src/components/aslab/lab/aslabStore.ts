@@ -259,6 +259,7 @@ export function useAslabStore() {
     keanggotaanLab,
     updateLab,
     createLab,
+    deleteLab,
     addAnggotaBulk,
     pindahAnggota,
     createSession,
@@ -335,16 +336,18 @@ export function useAslabStore() {
         .replace(new RegExp(`^${mk}\\s*`, 'i'), '')
         .trim();
       const matchedRoom =
+        ruanganLabs.find((r) => r.id === l.ruanganLabId) ??
         ruanganLabs.find(
           (r) =>
             r.nama.toLowerCase() ===
             (l.ruanganLab ?? '').trim().toLowerCase(),
-        ) ?? ruanganLabs[0];
+        ) ??
+        ruanganLabs[0];
 
       peta.set(l.id, {
         id: l.id,
         mataKuliah: mk,
-        kodeKelas: sisaKode || l.nama,
+        kodeKelas: l.kodeKelas || sisaKode || l.nama,
         namaKelas: l.nama,
         ruanganLabId: matchedRoom?.id ?? l.id,
         ruanganLabNama: l.ruanganLab ?? matchedRoom?.nama ?? l.nama,
@@ -355,10 +358,10 @@ export function useAslabStore() {
         jumlahPertemuan: l.jumlahPertemuan ?? DEFAULT_JUMLAH_PERTEMUAN,
         graceMenit: l.graceMenit ?? DEFAULT_GRACE_MENIT,
         dendaNominal: l.dendaNominal ?? DEFAULT_DENDA_NOMINAL,
-        hariRutin: 5,
-        jamMulai: '09:40',
-        jamSelesai: '11:40',
-        tanggalMulai: hariIniYmd(),
+        hariRutin: (l.hariRutin ?? 5) as IndeksHari,
+        jamMulai: l.jamMulai ?? '09:40',
+        jamSelesai: l.jamSelesai ?? '11:40',
+        tanggalMulai: l.tanggalMulai ?? hariIniYmd(),
       });
     }
 
@@ -445,6 +448,16 @@ export function useAslabStore() {
     for (const s of snap.sesiOverride) {
       if (deletedSet.has(s.id)) continue;
       if (s.kelasId && deletedKelasSet.has(s.kelasId)) continue;
+      const f = peta.get(s.id);
+      if (f) {
+        // Firestore menang; field kelas dilengkapi dari salinan lokal bila kosong.
+        peta.set(s.id, {
+          ...f,
+          kelasId: f.kelasId ?? s.kelasId,
+          pertemuanKe: f.pertemuanKe ?? s.pertemuanKe,
+        });
+        continue;
+      }
       peta.set(s.id, s);
     }
 
@@ -651,27 +664,35 @@ export function useAslabStore() {
         ? kodeBersih
         : `${mkBersih} ${kodeBersih}`;
 
-      let kelasId = `kelas-${Date.now()}`;
-      try {
-        const resCtx = await createLab({
-          nama: namaKelas,
-          mataKuliah: mkBersih,
-          ruanganLab: ruang.nama,
-          jumlahPertemuan,
-          alamat: ruang.alamat,
-          lat: ruang.lat,
-          lng: ruang.lng,
-          radius: ruang.radius,
-          graceMenit,
-          dendaNominal,
-          aslabId: currentUser?.id,
-        });
-        if (resCtx.ok) {
-          kelasId = resCtx.labId;
-        }
-      } catch {
-        // Fallback ke store lokal jika stub
+      const resCtx = await createLab({
+        nama: namaKelas,
+        mataKuliah: mkBersih,
+        ruanganLab: ruang.nama,
+        ruanganLabId: ruang.id,
+        kodeKelas: kodeBersih,
+        jumlahPertemuan,
+        hariRutin: input.hariRutin,
+        jamMulai: input.jamMulai,
+        jamSelesai: input.jamSelesai,
+        tanggalMulai: input.tanggalMulai || hariIniYmd(),
+        alamat: ruang.alamat,
+        lat: ruang.lat,
+        lng: ruang.lng,
+        radius: ruang.radius,
+        graceMenit,
+        dendaNominal,
+        aslabId: currentUser?.id,
+      });
+      if (!resCtx.ok) {
+        return {
+          ok: false,
+          alasan:
+            resCtx.alasan === 'DATA_TIDAK_VALID'
+              ? 'Data kelas tidak valid, atau kelas dengan nama itu sudah ada.'
+              : `Kelas gagal disimpan (${resCtx.alasan}).`,
+        };
       }
+      const kelasId = resCtx.labId;
 
       const kelasBaru: KelasPraktikumItem = {
         id: kelasId,
@@ -838,15 +859,21 @@ export function useAslabStore() {
     [kelasList, ruanganLabs, currentUser?.id],
   );
 
-  const hapusKelas = useCallback((kelasId: string) => {
-    updatePersisted((prev) => ({
-      ...prev,
-      kelasList: prev.kelasList.filter((k) => k.id !== kelasId),
-      keanggotaan: prev.keanggotaan.filter((a) => a.labId !== kelasId),
-      sesiOverride: prev.sesiOverride.filter((s) => s.kelasId !== kelasId),
-      deletedLabIds: Array.from(new Set([...prev.deletedLabIds, kelasId])),
-    }));
-  }, []);
+  const hapusKelas = useCallback(
+    async (kelasId: string): Promise<boolean> => {
+      const ok = await deleteLab(kelasId);
+      if (!ok) return false;
+      updatePersisted((prev) => ({
+        ...prev,
+        kelasList: prev.kelasList.filter((k) => k.id !== kelasId),
+        keanggotaan: prev.keanggotaan.filter((a) => a.labId !== kelasId),
+        sesiOverride: prev.sesiOverride.filter((s) => s.kelasId !== kelasId),
+        deletedLabIds: Array.from(new Set([...prev.deletedLabIds, kelasId])),
+      }));
+      return true;
+    },
+    [deleteLab],
+  );
 
   const tambahAnggotaKelas = useCallback(
     async (
@@ -992,14 +1019,22 @@ export function useAslabStore() {
       const ruang =
         ruanganLabs.find((r) => r.id === input.ruanganLabId) ?? ruanganLabs[0];
       const labNama = ruang?.nama ?? 'Lab B';
-      const labId = ruang?.id ?? 'lab-b';
-
       const idPakai = input.id ?? `sesi-custom-${Date.now()}`;
       const existing = sesiAll.find((s) => s.id === idPakai);
+      const kelasIdPakai = input.kelasId ?? existing?.kelasId;
+      // labId = id dokumen kelas (labs/{kelasId}): dipakai GPS, denda, dan cek asprak.
+      const labId = kelasIdPakai ?? ruang?.id ?? 'lab-b';
+      const asistenPengampu =
+        existing?.asistenId ??
+        keanggotaanAll.find(
+          (k) => k.labId === kelasIdPakai && k.peran === 'asprak',
+        )?.uid ??
+        currentUser?.id ??
+        'a1';
 
       const itemSesi: SesiPertemuan = {
         id: idPakai,
-        kelasId: input.kelasId ?? existing?.kelasId,
+        kelasId: kelasIdPakai,
         pertemuanKe: input.pertemuanKe ?? existing?.pertemuanKe,
         namaPraktikum: input.namaPraktikum.trim(),
         topik:
@@ -1012,7 +1047,7 @@ export function useAslabStore() {
         tanggal: input.tanggal.trim(),
         jamMulai: input.jamMulai.trim(),
         jamSelesai: input.jamSelesai.trim(),
-        asistenId: existing?.asistenId ?? currentUser?.id ?? 'a1',
+        asistenId: asistenPengampu,
         status: existing?.status ?? 'TERJADWAL',
         deskripsi:
           input.deskripsi?.trim() ||
@@ -1021,57 +1056,63 @@ export function useAslabStore() {
         kapasitas: existing?.kapasitas ?? 40,
       };
 
-      updatePersisted((prev) => {
-        const tanpa = prev.sesiOverride.filter((s) => s.id !== idPakai);
-        return {
-          ...prev,
-          sesiOverride: [...tanpa, itemSesi],
-        };
-      });
+      const payload = {
+        namaPraktikum: itemSesi.namaPraktikum,
+        topik: itemSesi.topik,
+        kelas: itemSesi.kelas,
+        lab: itemSesi.lab,
+        labId: itemSesi.labId,
+        kelasId: itemSesi.kelasId,
+        pertemuanKe: itemSesi.pertemuanKe,
+        tanggal: itemSesi.tanggal,
+        jamMulai: itemSesi.jamMulai,
+        jamSelesai: itemSesi.jamSelesai,
+        deskripsi: itemSesi.deskripsi,
+      };
+      const hasil = sesi.some((s) => s.id === idPakai)
+        ? await updateSession(idPakai, payload)
+        : await createSession({
+            ...payload,
+            id: idPakai,
+            asistenId: asistenPengampu,
+            kapasitas: itemSesi.kapasitas,
+          });
 
-      // Sinkron ke SessionContext bila sesi berasal dari koleksi utama
-      if (sesi.some((s) => s.id === idPakai)) {
-        void updateSession(idPakai, {
-          namaPraktikum: itemSesi.namaPraktikum,
-          topik: itemSesi.topik,
-          kelas: itemSesi.kelas,
-          lab: itemSesi.lab,
-          labId: itemSesi.labId,
-          tanggal: itemSesi.tanggal,
-          jamMulai: itemSesi.jamMulai,
-          jamSelesai: itemSesi.jamSelesai,
-          deskripsi: itemSesi.deskripsi,
-        }).catch(() => {});
-      } else if (!input.id) {
-        void createSession({
-          namaPraktikum: itemSesi.namaPraktikum,
-          topik: itemSesi.topik,
-          kelas: itemSesi.kelas,
-          lab: itemSesi.lab,
-          labId: itemSesi.labId,
-          tanggal: itemSesi.tanggal,
-          jamMulai: itemSesi.jamMulai,
-          jamSelesai: itemSesi.jamSelesai,
-          deskripsi: itemSesi.deskripsi,
-          kapasitas: 40,
-        }).catch(() => {});
+      if (!hasil.ok) {
+        return { ...itemSesi, gagalSimpan: hasil.alasan as string | undefined };
       }
-
-      return itemSesi;
+      updatePersisted((prev) => ({
+        ...prev,
+        sesiOverride: [
+          ...prev.sesiOverride.filter((s) => s.id !== idPakai),
+          itemSesi,
+        ],
+      }));
+      return { ...itemSesi, gagalSimpan: undefined as string | undefined };
     },
-    [ruanganLabs, sesiAll, currentUser?.id, sesi, updateSession, createSession],
+    [
+      ruanganLabs,
+      sesiAll,
+      keanggotaanAll,
+      currentUser?.id,
+      sesi,
+      updateSession,
+      createSession,
+    ],
   );
 
   const hapusSesiPertemuan = useCallback(
-    async (sesiId: string) => {
+    async (sesiId: string): Promise<boolean> => {
+      if (sesi.some((s) => s.id === sesiId)) {
+        const ok = await deleteSession(sesiId);
+        if (!ok) return false;
+      }
       updatePersisted((prev) => ({
         ...prev,
         sesiOverride: prev.sesiOverride.filter((s) => s.id !== sesiId),
         deletedSesiIds: Array.from(new Set([...prev.deletedSesiIds, sesiId])),
       }));
-      if (sesi.some((s) => s.id === sesiId)) {
-        void deleteSession(sesiId).catch(() => {});
-      }
+      return true;
     },
     [sesi, deleteSession],
   );

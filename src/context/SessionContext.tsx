@@ -178,6 +178,7 @@ export type SessionContextValue = {
   keanggotaanLab: Keanggotaan[];
   tagihan: Tagihan[];
   pembayaran: Pembayaran[];
+  deleteLab: (labId: string) => Promise<boolean>;
   createLab: (input: Omit<Lab, 'id'>) => Promise<{ ok: true; labId: string } | { ok: false; alasan: string }>;
   createLabsBulk: (mataKuliah: string, baris: Omit<Lab, 'id'>[]) => Promise<HasilBulk>;
   addAnggotaBulk: (labId: string, peran: Keanggotaan['peran'], baris: { nim?: string; email?: string }[]) => Promise<HasilBulk>;
@@ -267,7 +268,22 @@ function mapSesi(id: string, d: Record<string, any>): Sesi {
     deskripsi: d.deskripsi || '',
     qrToken: typeof d.qrToken === 'string' ? d.qrToken : undefined,
     qrExpiresAt: typeof d.qrExpiresAt === 'number' ? d.qrExpiresAt : undefined,
+    kelasId: d.kelasId || undefined,
+    pertemuanKe: typeof d.pertemuanKe === 'number' ? d.pertemuanKe : undefined,
   };
+}
+
+const KUNCI_KELAS = [
+  'ruanganLab', 'ruanganLabId', 'kodeKelas', 'jumlahPertemuan',
+  'hariRutin', 'jamMulai', 'jamSelesai', 'tanggalMulai',
+] as const;
+
+function fieldKelas(input: Record<string, any>): Partial<Lab> {
+  const hasil: Record<string, any> = {};
+  KUNCI_KELAS.forEach((k) => {
+    if (input[k] !== undefined && input[k] !== '') hasil[k] = input[k];
+  });
+  return hasil as Partial<Lab>;
 }
 
 function mapLab(id: string, d: Record<string, any>): Lab {
@@ -282,6 +298,7 @@ function mapLab(id: string, d: Record<string, any>): Lab {
     dendaNominal: typeof d.dendaNominal === 'number' ? d.dendaNominal : undefined,
     mataKuliah: typeof d.mataKuliah === 'string' ? d.mataKuliah : undefined,
     aslabId: typeof d.aslabId === 'string' ? d.aslabId : undefined,
+    ...fieldKelas(d),
   };
 }
 
@@ -328,7 +345,7 @@ function mapKeanggotaan(id: string, d: Record<string, any>): Keanggotaan {
 const GRACE_DEFAULT = GRACE_DEFAULT_MENIT;
 const DENDA_DEFAULT = DENDA_DEFAULT_NOMINAL;
 
-type LabTervalidasi = {
+type LabTervalidasi = Partial<Lab> & {
   nama: string;
   alamat: string;
   mataKuliah: string;
@@ -371,6 +388,7 @@ function normalisasiLab(
       radius,
       graceMenit,
       dendaNominal,
+      ...fieldKelas(input),
     },
   };
 }
@@ -1398,8 +1416,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   };
 
   const createSession = async (input: SesiInput): Promise<HasilSimpan> => {
-    if (!currentUser || currentUser.peran !== 'asisten') {
-      return { ok: false, alasan: 'Hanya asisten yang dapat menambahkan sesi.' };
+    if (!currentUser || (currentUser.peran !== 'asisten' && currentUser.peran !== 'aslab')) {
+      return { ok: false, alasan: 'Hanya asisten atau aslab yang dapat menambahkan sesi.' };
     }
 
     setErrorAksi(null);
@@ -1418,7 +1436,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         jamSelesai: input.jamSelesai.trim(),
         kelas: input.kelas,
         labId: input.labId,
-        lab: labDipilih?.nama ?? input.lab,
+        lab: labDipilih?.ruanganLab ?? labDipilih?.nama ?? input.lab,
         asistenId: currentUser.id,
       },
       sesi,
@@ -1431,21 +1449,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       namaPraktikum: input.namaPraktikum.trim(),
       topik: (input.topik || '').trim(),
       kelas: input.kelas.trim().toUpperCase(),
-      lab: labDipilih?.nama ?? (input.lab ?? '').trim(),
+      lab: labDipilih?.ruanganLab ?? labDipilih?.nama ?? (input.lab ?? '').trim(),
       labId: input.labId || '',
       tanggal: input.tanggal.trim(),
       jamMulai: input.jamMulai.trim(),
       jamSelesai: input.jamSelesai.trim(),
       kapasitas: input.kapasitas || 30,
-      asistenId: currentUser.id,
+      asistenId: input.asistenId || currentUser.id,
+      ...(input.kelasId ? { kelasId: input.kelasId } : {}),
+      ...(input.pertemuanKe ? { pertemuanKe: input.pertemuanKe } : {}),
       status: 'TERJADWAL' as const,
       deskripsi: input.deskripsi.trim(),
     };
 
     if (isFirebaseConfigured) {
       try {
-        const docRef = await addDoc(collection(db, 'sesi'), sesiBaruData);
-        return { ok: true, sesi: { id: docRef.id, ...sesiBaruData } };
+        const ref = input.id ? doc(db, 'sesi', input.id) : doc(collection(db, 'sesi'));
+        await setDoc(ref, sesiBaruData);
+        return { ok: true, sesi: { id: ref.id, ...sesiBaruData } };
       } catch (err: any) {
         return {
           ok: false,
@@ -1458,7 +1479,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
 
     const sesiBaru: Sesi = {
-      id: `sesi-${Date.now()}`,
+      id: input.id ?? `sesi-${Date.now()}`,
       ...sesiBaruData,
     };
     setSesi((prev) => [sesiBaru, ...prev]);
@@ -1490,11 +1511,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       patch.deskripsi = input.deskripsi.trim();
     }
     if (typeof input.kapasitas === 'number') patch.kapasitas = input.kapasitas;
+    if (typeof input.kelasId === 'string') patch.kelasId = input.kelasId;
+    if (typeof input.pertemuanKe === 'number') patch.pertemuanKe = input.pertemuanKe;
     if (typeof input.lab === 'string') patch.lab = input.lab.trim();
     if (typeof input.labId === 'string') {
       patch.labId = input.labId;
       const l = labs.find((x) => x.id === input.labId);
-      if (l) patch.lab = l.nama;
+      if (l) patch.lab = l.ruanganLab ?? l.nama;
     }
 
     const kunciJadwal = ['tanggal', 'jamMulai', 'jamSelesai'] as const;
@@ -1939,7 +1962,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       mataKuliah?: string;
       graceMenit?: number;
       dendaNominal?: number;
-    },
+    } & Partial<Lab>,
   ): Promise<boolean> => {
     if (!currentUser) return false;
     const adalahAslab = currentUser.peran === 'aslab';
@@ -1969,7 +1992,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setError(v.alasan);
         return false;
       }
-      patch = { ...v.data };
+      patch = { ...v.data, ...fieldKelas(data) };
     }
 
     if (isFirebaseConfigured) {
@@ -2046,6 +2069,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         l.nama.trim().toLowerCase() === nama.toLowerCase() &&
         (l.mataKuliah ?? '').trim().toLowerCase() === mataKuliah.toLowerCase(),
     );
+
+  const deleteLab = async (labId: string): Promise<boolean> => {
+    if (currentUser?.peran !== 'aslab') return false;
+    if (!isFirebaseConfigured) {
+      setLabs((prev) => prev.filter((l) => l.id !== labId));
+      setSesi((prev) => prev.filter((s) => s.labId !== labId));
+      return true;
+    }
+    try {
+      const [anggota, sesiLab] = await Promise.all([
+        getDocs(query(collection(db, 'keanggotaanLab'), where('labId', '==', labId))),
+        getDocs(query(collection(db, 'sesi'), where('labId', '==', labId))),
+      ]);
+      const batch = writeBatch(db);
+      anggota.docs.forEach((d) => batch.delete(d.ref));
+      sesiLab.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, 'labs', labId));
+      await batch.commit();
+      return true;
+    } catch (err: any) {
+      setError(terjemahkanErrorFirestore(err, 'Gagal menghapus lab.'));
+      return false;
+    }
+  };
 
   const createLab = async (
     input: Omit<Lab, 'id'>,
@@ -2388,6 +2435,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       keanggotaanLab,
       tagihan,
       pembayaran,
+      deleteLab,
       createLab,
       createLabsBulk,
       addAnggotaBulk,
