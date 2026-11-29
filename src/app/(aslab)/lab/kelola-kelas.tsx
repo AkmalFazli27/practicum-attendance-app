@@ -200,16 +200,18 @@ export default function KelolaKelasScreen() {
     );
   };
 
-  const konfirmasiHapus = () => {
+  const konfirmasiHapus = async () => {
     if (!hapusTarget) return;
     const nama = hapusTarget.namaKelas;
-    hapusKelas(hapusTarget.id);
+    const ok = await hapusKelas(hapusTarget.id);
     setHapusTarget(null);
     showToast(
-      tx(`Kelas "${nama}" berhasil dihapus.`, `Class "${nama}" deleted.`),
+      ok
+        ? tx(`Kelas "${nama}" berhasil dihapus.`, `Class "${nama}" deleted.`)
+        : tx(`Kelas "${nama}" gagal dihapus.`, `Failed to delete "${nama}".`),
     );
   };
-
+  
   const anggotaKelasRoster = useMemo(() => {
     if (!rosterTarget) return [];
     return keanggotaanAll
@@ -418,7 +420,7 @@ export default function KelolaKelasScreen() {
                       (x) =>
                         x.id !== kls.id &&
                         x.mataKuliah.toLowerCase() ===
-                          kls.mataKuliah.toLowerCase(),
+                        kls.mataKuliah.toLowerCase(),
                     );
                     setKeKelasId(kandidat?.id ?? '');
                   }}

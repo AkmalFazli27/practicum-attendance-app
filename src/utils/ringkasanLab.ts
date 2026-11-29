@@ -21,6 +21,8 @@ export type KegiatanLab = {
   namaPraktikum: string;
   kelas: string;
   labId: string;
+  /** Id kelas praktikum pemilik sesi (Sprint 4: labId sesi = id ruangan fisik). */
+  kelasId?: string;
   lab: string;
   tanggal: string;
   jamMulai: string;
@@ -103,12 +105,17 @@ export function hitungRingkasanLab(p: ParamRingkasanLab): RingkasanLab {
   const anggota = p.keanggotaan.filter((k) => idLab.has(k.labId));
 
   const semua: KegiatanLab[] = p.sesi
-    .filter((s) => !!s.labId && idLab.has(s.labId))
+    .filter(
+      (s) =>
+        (!!s.labId && idLab.has(s.labId)) ||
+        (!!s.kelasId && idLab.has(s.kelasId)),
+    )
     .map((s) => ({
       sesiId: s.id,
       namaPraktikum: s.namaPraktikum,
       kelas: s.kelas,
-      labId: s.labId as string,
+      labId: s.labId ?? '',
+      kelasId: s.kelasId,
       lab: s.lab,
       tanggal: s.tanggal,
       jamMulai: s.jamMulai,
@@ -122,13 +129,21 @@ export function hitungRingkasanLab(p: ParamRingkasanLab): RingkasanLab {
   const riwayatKegiatan = dalam.filter((k) => k.status === 'SELESAI').sort(turun);
 
   const lab: RingkasanLabItem[] = labs.map((l) => {
-    const kegiatan = dalam.filter((k) => k.labId === l.id).sort(naik);
-    const sedangBerlangsung = berlangsung.some((k) => k.labId === l.id);
+    // Item ruangan cocok lewat sesi.labId, item kelas lewat sesi.kelasId.
+    const milikItem = (k: KegiatanLab) => k.labId === l.id || k.kelasId === l.id;
+    const kegiatan = dalam.filter(milikItem).sort(naik);
+    const sedangBerlangsung = berlangsung.some(milikItem);
     let status: StatusKegiatanLab = 'TANPA_KEGIATAN';
     if (sedangBerlangsung) status = 'BERLANGSUNG';
     else if (kegiatan.some((k) => k.status === 'TERJADWAL')) status = 'TERJADWAL';
     else if (kegiatan.some((k) => k.status === 'SELESAI')) status = 'SELESAI';
-    const milikLab = anggota.filter((k) => k.labId === l.id);
+    // Anggota tersimpan per kelas; item ruangan menghitung kelas yang memakai ruangan itu.
+    const kelasDiRuang = new Set(
+      labs.filter((x) => x.ruanganLabId === l.id).map((x) => x.id),
+    );
+    const milikLab = anggota.filter(
+      (k) => k.labId === l.id || kelasDiRuang.has(k.labId),
+    );
     return {
       lab: l,
       lokasi: l.alamat,

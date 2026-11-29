@@ -57,12 +57,13 @@ export function hitungKeterlambatan(
   lab: Lab | null,
   now: number = Date.now(),
 ): HasilKeterlambatan {
-  const grace = lab?.graceMenit ?? GRACE_DEFAULT_MENIT;
+  // Sprint 4: grace dan denda disalin ke sesi dari mata kuliah; lab (lama) hanya fallback.
+  const grace = sesi.graceMenit ?? lab?.graceMenit ?? GRACE_DEFAULT_MENIT;
   const menit = Math.max(0, Math.floor((now - waktuMulaiMs(sesi)) / 60000));
   if (menit <= grace) {
     return { statusKehadiran: 'TEPAT_WAKTU', menitTerlambat: 0, nominal: 0 };
   }
-  const denda = Math.round(lab?.dendaNominal ?? 0);
+  const denda = Math.round(sesi.dendaNominal ?? lab?.dendaNominal ?? 0);
   return {
     statusKehadiran: 'TERLAMBAT',
     menitTerlambat: menit,

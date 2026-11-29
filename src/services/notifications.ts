@@ -45,12 +45,12 @@ async function tokenPengguna(uid: string): Promise<string[]> {
  * FR-43: penerima notifikasi sesi/jadwal adalah praktikan yang terdaftar sebagai anggota lab
  * (koleksi keanggotaanLab), bukan berdasarkan kelas. Asisten tidak menerimanya.
  */
-async function tokenPraktikanLab(labId?: string): Promise<string[]> {
-  if (!labId) return [];
+async function tokenPraktikanKelas(kelasId?: string): Promise<string[]> {
+  if (!kelasId) return [];
   const snap = await getDocs(
     query(
-      collection(db, 'keanggotaanLab'),
-      where('labId', '==', labId),
+      collection(db, 'keanggotaanKelas'),
+      where('kelasId', '==', kelasId),
       where('peran', '==', 'praktikan'),
     ),
   );
@@ -108,7 +108,7 @@ async function kirim(tokens: string[], pesan: Pesan): Promise<boolean> {
 export async function notifySesiDibuka(sesi: Sesi): Promise<boolean> {
   if (!isFirebaseConfigured) return true;
   try {
-    const tokens = await tokenPraktikanLab(sesi.labId);
+    const tokens = await tokenPraktikanKelas(sesi.kelasId);
     return await kirim(tokens, {
       title: 'Sesi presensi dibuka',
       body: `${sesi.namaPraktikum} (${sesi.kelas}) di ${sesi.lab} sudah dibuka. Segera lakukan presensi.`,
@@ -122,7 +122,7 @@ export async function notifySesiDibuka(sesi: Sesi): Promise<boolean> {
 export async function notifyJadwalBerubah(sesi: Sesi): Promise<boolean> {
   if (!isFirebaseConfigured) return true;
   try {
-    const tokens = await tokenPraktikanLab(sesi.labId);
+    const tokens = await tokenPraktikanKelas(sesi.kelasId);
     return await kirim(tokens, {
       title: 'Jadwal praktikum berubah',
       body: `${sesi.namaPraktikum} (${sesi.kelas}): ${sesi.tanggal}, ${sesi.jamMulai}–${sesi.jamSelesai} di ${sesi.lab}.`,

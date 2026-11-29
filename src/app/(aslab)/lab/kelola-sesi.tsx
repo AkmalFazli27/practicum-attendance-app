@@ -118,7 +118,7 @@ export default function KelolaSesiScreen() {
     setEditSesi(item);
     setTopikInput(
       item.topik ||
-        (item.pertemuanKe ? `Pertemuan ${item.pertemuanKe}` : 'Sesi Praktikum'),
+      (item.pertemuanKe ? `Pertemuan ${item.pertemuanKe}` : 'Sesi Praktikum'),
     );
     setTanggalInput(item.tanggal);
     setJamMulaiInput(item.jamMulai);
@@ -164,7 +164,7 @@ export default function KelolaSesiScreen() {
     );
   };
 
-  const handleAutoSetRutin = () => {
+  const handleAutoSetRutin = async () => {
     if (!activeKelas) return;
     const acuan = tglAcuan.trim() || activeKelas.tanggalMulai;
     if (!RE_YMD.test(acuan)) {
@@ -173,8 +173,12 @@ export default function KelolaSesiScreen() {
       );
       return;
     }
-    generateSesiOtomatisKelas(activeKelas.id, acuan);
     setAutoModalOpen(false);
+    const hasil = await generateSesiOtomatisKelas(activeKelas.id, acuan);
+    if (!hasil.ok) {
+      showToast(hasil.alasan);
+      return;
+    }
     showToast(
       tx(
         `Seluruh ${activeKelas.jumlahPertemuan} pertemuan diatur otomatis setiap ${namaHari(activeKelas.hariRutin)}.`,
@@ -294,11 +298,13 @@ export default function KelolaSesiScreen() {
                         `Generate Setiap ${namaHari(activeKelas.hariRutin)}`,
                         `Generate Every ${namaHari(activeKelas.hariRutin)}`,
                       ),
-                      onPress: () =>
-                        generateSesiOtomatisKelas(
+                      onPress: async () => {
+                        const hasil = await generateSesiOtomatisKelas(
                           activeKelas.id,
                           activeKelas.tanggalMulai,
-                        ),
+                        );
+                        if (!hasil.ok) showToast(hasil.alasan);
+                      },
                     }}
                   />
                 ) : (
@@ -370,9 +376,9 @@ export default function KelolaSesiScreen() {
             <Text style={s.modalSub}>
               {activeKelas
                 ? tx(
-                    `Seluruh ${activeKelas.jumlahPertemuan} pertemuan akan otomatis ditempatkan setiap hari ${namaHari(activeKelas.hariRutin)} (${activeKelas.jamMulai}–${activeKelas.jamSelesai}) mulai dari tanggal acuan berikut:`,
-                    `All ${activeKelas.jumlahPertemuan} meetings will be placed on every ${namaHari(activeKelas.hariRutin)} starting from:`,
-                  )
+                  `Seluruh ${activeKelas.jumlahPertemuan} pertemuan akan otomatis ditempatkan setiap hari ${namaHari(activeKelas.hariRutin)} (${activeKelas.jamMulai}–${activeKelas.jamSelesai}) mulai dari tanggal acuan berikut:`,
+                  `All ${activeKelas.jumlahPertemuan} meetings will be placed on every ${namaHari(activeKelas.hariRutin)} starting from:`,
+                )
                 : ''}
             </Text>
 
