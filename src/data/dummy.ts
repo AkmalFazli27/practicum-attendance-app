@@ -112,8 +112,9 @@ export type Izin = {
 
 /**
  * Lab = ruangan fisik (nama, alamat, lat, lng, radius).
- * Field di bawah komentar "DEPRECATED" masih ada sementara supaya kode lama
- * tetap lolos tsc selama refactor #129; dihapus di batch terakhir.
+ * Field di bawah komentar "DEPRECATED" masih dipakai oleh kelasKeLab di
+ * SessionContext, yang memproyeksikan kelas praktikum ke bentuk Lab untuk layar
+ * lama. Dihapus di issue lanjutan setelah layar itu pindah ke kelasList.
  */
 export type Lab = {
   id: string;
