@@ -510,9 +510,13 @@ void labI18n.init({
   interpolation: { escapeValue: false },
 });
 
+type LabT = (key: string, options?: Record<string, unknown>) => string;
+
 export function useLabI18n() {
   const { language } = usePreferences();
-  const { t } = useTranslation('lab', { i18n: labI18n });
+  const { t } = useTranslation('lab' as never, { i18n: labI18n }) as unknown as {
+    t: LabT;
+  };
 
   useEffect(() => {
     if (labI18n.language !== language) {

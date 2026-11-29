@@ -288,6 +288,8 @@ const en: TranslationResources = {
     addSessionAria: 'Add new practicum session',
     noActiveSessionBody: 'Open a scheduled session when the practicum starts.',
     emptySessionsTitle: 'No sessions yet',
+    sessionsSubMonitor: 'Open, close, and monitor every session.',
+    emptySessionsBodyAslab: 'Sessions scheduled by the lab assistant will appear here.',
     emptySessionsBody: 'Create a new practicum session to start tracking attendance.',
     createFirstSessionBtn: 'Create First Session',
     manageKicker: 'MANAGE',
