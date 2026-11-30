@@ -145,7 +145,7 @@ export default function KelolaSesiScreen() {
 
   const handleSimpanSesi = async () => {
     if (!editSesi || !activeKelas) return;
-    await simpanSesiPertemuan({
+    const hasil = await simpanSesiPertemuan({
       id: editSesi.id,
       kelasId: activeKelas.id,
       pertemuanKe: editSesi.pertemuanKe,
@@ -158,6 +158,16 @@ export default function KelolaSesiScreen() {
       jamSelesai: jamSelesaiInput.trim(),
     });
     setConfirmSaveSesiOpen(false);
+    if (hasil.gagalSimpan) {
+      // Dialog edit tetap terbuka supaya input tidak hilang.
+      showToast(
+        tx(
+          `Jadwal gagal disimpan: ${hasil.gagalSimpan}`,
+          `Failed to save schedule: ${hasil.gagalSimpan}`,
+        ),
+      );
+      return;
+    }
     setEditSesi(null);
     showToast(
       tx('Jadwal pertemuan berhasil diperbarui.', 'Session date updated.'),
