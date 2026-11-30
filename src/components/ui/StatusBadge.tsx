@@ -11,6 +11,7 @@ export type BadgeStatusType =
   | StatusSesi
   | StatusIzin
   | 'ALPHA'
+  | 'BELUM_HADIR'
   | 'TEPAT_WAKTU'
   | 'TERLAMBAT';
 
@@ -60,6 +61,12 @@ function getBadgeConfig(
         label: t('status.alpha'),
         bg: tc.errorBg,
         fg: tc.errorFg,
+      };
+    case 'BELUM_HADIR':
+      return {
+        label: t('status.belumHadir'),
+        bg: tc.surfaceMuted,
+        fg: tc.textMuted,
       };
     case 'TEPAT_WAKTU':
       return {

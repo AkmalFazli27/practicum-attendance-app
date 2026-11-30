@@ -9,37 +9,21 @@ import {
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
-import { BadgeKehadiran } from '@/components/asisten/BadgeKehadiran';
-import { formatJarak } from '@/components/asisten/formatJarak';
 import { idPraktikanSesi } from '@/components/asisten/ringkasanPresensi';
 import { ErrorBlock, LoadingBlock } from '@/components/asisten/SyncState';
 import { useSesiAsprak } from '@/components/asisten/useSesiAsprak';
-import { EmptyState, StatusBadge, Tombol } from '@/components/ui';
+import { EmptyState, Tombol } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import { type Sesi } from '@/data/dummy';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
-import { formatJam, getTileTanggal, titikJam } from '@/utils/format';
-
-type Entri = {
-  id: string;
-  nama: string;
-  nim: string;
-  waktu: string;
-  kind: 'hadir' | 'izin' | 'alpha';
-  status?: 'MENUNGGU' | 'DITERIMA' | 'DITOLAK';
-  kategoriAi?: string;
-  jarak?: number;
-  statusKehadiran?: 'TEPAT_WAKTU' | 'TERLAMBAT';
-  menitTerlambat?: number;
-};
+import { getTileTanggal, titikJam } from '@/utils/format';
 
 type RekapSesi = {
   hadir: number;
   diterima: number;
   menunggu: number;
   alpha: number;
-  entri: Entri[];
 };
 
 type RingkasanPraktikum = {
@@ -84,79 +68,37 @@ export default function RekapScreen() {
   }, [params.sesiId, params.t, sesiSaya]);
 
   const rekap = useMemo(() => {
-    const peta = new Map(users.map((u) => [u.id, u]));
-    const infoNama = (
-      praktikanId: string,
-      nama?: string,
-      nim?: string,
-    ): { nama: string; nim: string } => ({
-      nama: nama || peta.get(praktikanId)?.nama || t('asprak.studentLabel'),
-      nim: nim || peta.get(praktikanId)?.nim || '-',
-    });
-
     return new Map<string, RekapSesi>(
       sesiSaya.map((s) => {
-        const hadir: Entri[] = kehadiran
-          .filter((k) => k.sesiId === s.id)
-          .sort((a, b) => a.waktuHadir.localeCompare(b.waktuHadir))
-          .map((k) => ({
-            id: `h-${k.id}`,
-            ...infoNama(k.praktikanId, k.namaPraktikan, k.nimPraktikan),
-            waktu: k.waktuHadir,
-            kind: 'hadir' as const,
-            jarak: k.jarak,
-            statusKehadiran: k.statusKehadiran ?? 'TEPAT_WAKTU',
-            menitTerlambat: k.menitTerlambat,
-          }));
+        const hadirSesi = kehadiran.filter((k) => k.sesiId === s.id);
         const daftarIzin = izin.filter((i) => i.sesiId === s.id);
-        const izinEntri: Entri[] = daftarIzin
-          .slice()
-          .sort((a, b) => a.waktuPengajuan.localeCompare(b.waktuPengajuan))
-          .map((i) => ({
-            id: `i-${i.id}`,
-            ...infoNama(i.praktikanId, i.namaPraktikan, i.nimPraktikan),
-            waktu: i.waktuPengajuan,
-            kind: 'izin' as const,
-            status: i.status,
-            kategoriAi: i.kategoriAi,
-          }));
 
         const sesiSelesai = getStatusEfektif(s) === 'SELESAI';
         const sudahAdaIds = new Set<string>([
-          ...kehadiran
-            .filter((k) => k.sesiId === s.id)
-            .map((k) => k.praktikanId),
+          ...hadirSesi.map((k) => k.praktikanId),
           ...daftarIzin
             .filter((i) => i.status !== 'DITOLAK')
             .map((i) => i.praktikanId),
         ]);
         const targetIds = new Set(idPraktikanSesi(s, users, keanggotaanLab));
-        const alphaEntri: Entri[] = sesiSelesai
-          ? users
-              .filter((u) => targetIds.has(u.id) && !sudahAdaIds.has(u.id))
-              .sort((a, b) => a.nama.localeCompare(b.nama))
-              .map((u) => ({
-                id: `a-${s.id}-${u.id}`,
-                nama: u.nama,
-                nim: u.nim || '-',
-                waktu: '',
-                kind: 'alpha' as const,
-              }))
-          : [];
+        const alpha = sesiSelesai
+          ? users.filter(
+              (u) => targetIds.has(u.id) && !sudahAdaIds.has(u.id),
+            ).length
+          : 0;
 
         return [
           s.id,
           {
-            hadir: hadir.length,
+            hadir: hadirSesi.length,
             diterima: daftarIzin.filter((i) => i.status === 'DITERIMA').length,
             menunggu: daftarIzin.filter((i) => i.status === 'MENUNGGU').length,
-            alpha: alphaEntri.length,
-            entri: [...hadir, ...izinEntri, ...alphaEntri],
+            alpha,
           },
         ] as const;
       }),
     );
-  }, [sesiSaya, users, kehadiran, izin, keanggotaanLab, getStatusEfektif, t]);
+  }, [sesiSaya, users, kehadiran, izin, keanggotaanLab, getStatusEfektif]);
 
   const daftarPraktikum = useMemo(() => {
     const peta = new Map<string, RingkasanPraktikum>();
@@ -363,88 +305,6 @@ export default function RekapScreen() {
                 </Text>
               </View>
             </View>
-
-            {data.entri.length === 0 ? (
-              <Text
-                style={[styles.emptyList, { color: themeColors.textMuted }]}
-              >
-                {t('asprak.recapEmptyEntries')}
-              </Text>
-            ) : (
-              <View>
-                {data.entri.map((e) => (
-                  <View
-                    key={e.id}
-                    style={[
-                      styles.entriRow,
-                      { borderTopColor: themeColors.border },
-                    ]}
-                  >
-                    <View style={styles.entriInfo}>
-                      <Text
-                        style={[
-                          styles.entriNama,
-                          { color: themeColors.textPrimary },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {e.nama}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.entriNim,
-                          { color: themeColors.textMuted },
-                        ]}
-                      >
-                        {e.nim}
-                      </Text>
-                      {e.kind === 'izin' && e.status === 'DITERIMA' && (
-                        <Text
-                          style={[
-                            styles.excusedHint,
-                            { color: themeColors.kehadiranTepatWaktuFg },
-                          ]}
-                        >
-                          {t('izin.excused')}
-                        </Text>
-                      )}
-                    </View>
-                    {e.kind === 'hadir' ? (
-                      <View style={styles.entriKanan}>
-                        <Text
-                          style={[
-                            styles.entriWaktu,
-                            { color: themeColors.sesiDibukaFg },
-                          ]}
-                        >
-                          {t('asprak.recapPresentAt', {
-                            jam: titikJam(formatJam(e.waktu)),
-                          })}
-                        </Text>
-                        {e.jarak !== undefined && (
-                          <Text
-                            style={[
-                              styles.entriJarak,
-                              { color: themeColors.textMuted },
-                            ]}
-                          >
-                            {formatJarak(e.jarak)}
-                          </Text>
-                        )}
-                        <BadgeKehadiran
-                          status={e.statusKehadiran}
-                          menit={e.menitTerlambat}
-                        />
-                      </View>
-                    ) : e.kind === 'alpha' ? (
-                      <StatusBadge status="ALPHA" />
-                    ) : (
-                      e.status && <StatusBadge status={e.status} />
-                    )}
-                  </View>
-                ))}
-              </View>
-            )}
 
             <Tombol
               variant="sekunder"
@@ -726,53 +586,6 @@ const styles = StyleSheet.create({
   statLabel: {
     ...type.micro,
     color: colors.textMuted,
-  },
-  emptyList: {
-    ...type.caption,
-    color: colors.textMuted,
-  },
-  entriRow: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.s2,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingVertical: spacing.s2 + 2,
-  },
-  entriInfo: {
-    flex: 1,
-  },
-  entriNama: {
-    ...type.caption,
-    fontFamily: fontFamily.bold,
-    color: colors.textPrimary,
-  },
-  entriNim: {
-    fontSize: 10,
-    fontFamily: fontFamily.medium,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  excusedHint: {
-    fontSize: 10,
-    fontFamily: fontFamily.semibold,
-    marginTop: 3,
-  },
-  entriKanan: {
-    alignItems: 'flex-end',
-  },
-  entriWaktu: {
-    ...type.caption,
-    fontFamily: fontFamily.bold,
-    color: colors.sesiDibukaFg,
-  },
-  entriJarak: {
-    fontSize: 10,
-    fontFamily: fontFamily.medium,
-    color: colors.textMuted,
-    marginTop: 2,
   },
   detailBtn: {
     minHeight: 42,
