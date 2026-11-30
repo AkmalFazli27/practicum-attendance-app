@@ -1815,6 +1815,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     setErrorAksi(null);
     const target = sesi.find((s) => s.id === sesiId);
+    if (target && getStatusEfektif(target) === 'SELESAI') {
+      return { ok: false, alasan: 'Sesi yang sudah selesai tidak dapat diubah.' };
+    }
     const patch: Record<string, any> = {};
     if (typeof input.namaPraktikum === 'string') {
       patch.namaPraktikum = input.namaPraktikum.trim();
@@ -2255,6 +2258,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       reviewedAt: waktuKeputusan,
       reviewedBy: currentUser.id,
     };
+
+    if (isFirebaseConfigured) {
+      try {
+        await updateDoc(doc(db, 'izin', izinId), patch);
+      } catch (err: any) {
+        return {
+          ok: false,
+          alasan: terjemahkanErrorFirestore(
+            err,
+            'Gagal menyimpan keputusan izin. Periksa koneksi Anda.',
+          ),
+        };
+      }
+    } else {
+      setIzin((prev) =>
+        prev.map((i) => (i.id === izinId ? { ...i, ...patch } : i)),
+      );
+    }
 
     // FR-40: izin diterima membebaskan tagihan yang belum dibayar.
     if (status === 'DITERIMA' && izinTarget && isFirebaseConfigured) {

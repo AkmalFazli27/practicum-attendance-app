@@ -15,6 +15,8 @@ const BATAS_WAKTU_MS = 8000;
 const UKURAN_BATCH = 100;
 const POLA_TOKEN = /^Expo(nent)?PushToken\[.+\]$/;
 
+import { Platform } from 'react-native';
+
 export type JenisNotifikasi =
   | 'SESI_DIBUKA'
   | 'JADWAL_BERUBAH'
@@ -61,6 +63,12 @@ async function tokenPraktikanKelas(kelasId?: string): Promise<string[]> {
   return Array.from(new Set(hasil.flat()));
 }
 
+async function tokenAsprakSesi(asprakIds?: string[]): Promise<string[]> {
+  if (!asprakIds || asprakIds.length === 0) return [];
+  const hasil = await Promise.all(asprakIds.map((uid) => tokenPengguna(uid)));
+  return Array.from(new Set(hasil.flat()));
+}
+
 async function kirimBatch(tokens: string[], pesan: Pesan): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BATAS_WAKTU_MS);
@@ -98,6 +106,8 @@ async function kirimBatch(tokens: string[], pesan: Pesan): Promise<boolean> {
 
 async function kirim(tokens: string[], pesan: Pesan): Promise<boolean> {
   if (tokens.length === 0) return true;
+  // Browser memblokir exp.host (CORS); push hanya dikirim dari aplikasi native.
+  if (Platform.OS === 'web') return true;
   const hasil: boolean[] = [];
   for (let i = 0; i < tokens.length; i += UKURAN_BATCH) {
     hasil.push(await kirimBatch(tokens.slice(i, i + UKURAN_BATCH), pesan));
@@ -122,7 +132,11 @@ export async function notifySesiDibuka(sesi: Sesi): Promise<boolean> {
 export async function notifyJadwalBerubah(sesi: Sesi): Promise<boolean> {
   if (!isFirebaseConfigured) return true;
   try {
-    const tokens = await tokenPraktikanKelas(sesi.kelasId);
+    const [tokenPraktikan, tokenAsprak] = await Promise.all([
+      tokenPraktikanKelas(sesi.kelasId),
+      tokenAsprakSesi(sesi.asprakIds),
+    ]);
+    const tokens = Array.from(new Set([...tokenPraktikan, ...tokenAsprak]));
     return await kirim(tokens, {
       title: 'Jadwal praktikum berubah',
       body: `${sesi.namaPraktikum} (${sesi.kelas}): ${sesi.tanggal}, ${sesi.jamMulai}–${sesi.jamSelesai} di ${sesi.lab}.`,
