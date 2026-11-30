@@ -10,6 +10,7 @@ type Input = {
   koordinat: Koordinat | null;
   sudahHadir: boolean;
   sudahIzin: boolean;
+  anggotaKelas?: boolean;
   now?: number;
 };
 
@@ -22,14 +23,19 @@ export function evaluasiPresensi({
   koordinat,
   sudahHadir,
   sudahIzin,
+  anggotaKelas,
   now = Date.now(),
 }: Input): HasilAksi {
   if (!user || user.peran !== 'praktikan') return tolak('TIDAK_BERHAK');
   if (!sesi) return tolak('SESI_TIDAK_DIBUKA');
-  if (
+  if (sesi.kelasId) {
+    // Sprint 4: hak presensi ditentukan oleh keanggotaan kelas, bukan nama kelas.
+    if (anggotaKelas !== true) return tolak('TIDAK_BERHAK');
+  } else if (
     user.kelas &&
     sesi.kelas.trim().toUpperCase() !== user.kelas.trim().toUpperCase()
   ) {
+    // Sesi lama tanpa kelasId (data dummy).
     return tolak('TIDAK_BERHAK');
   }
   if (sudahHadir) return tolak('SUDAH_PRESENSI');

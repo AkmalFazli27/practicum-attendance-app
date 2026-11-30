@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import { useSession } from '@/context/SessionContext';
 import type { Sesi, StatusIzin } from '@/data/dummy';
 import { bandingkanSesiJadwal } from '@/utils/urutanJadwal';
+import { kelasIdPraktikan, sesiMilikPraktikan } from '@/utils/kelasPraktikan';
 
 export type RingkasanKehadiran = {
   total: number;
@@ -13,7 +14,6 @@ export type RingkasanKehadiran = {
   persen: number;
 };
 
-const normKelas = (k?: string) => (k ?? '').trim().toUpperCase();
 const TICK_WAKTU_MS = 15_000;
 
 export function useJadwalPraktikan() {
@@ -22,6 +22,7 @@ export function useJadwalPraktikan() {
     sesi,
     kehadiran,
     izin,
+    keanggotaanLab,
     getStatusEfektif,
     loading,
     error,
@@ -44,10 +45,10 @@ export function useJadwalPraktikan() {
 
   const data = useMemo(() => {
     const uid = currentUser?.id;
-    const kelasSaya = normKelas(currentUser?.kelas);
+    const kelasIds = kelasIdPraktikan(keanggotaanLab, uid);
 
     const daftarKelas: Sesi[] = sesi
-      .filter((s) => !kelasSaya || normKelas(s.kelas) === kelasSaya)
+      .filter((s) => sesiMilikPraktikan(s, kelasIds, currentUser?.kelas))
       .map((s) => ({
         ...s,
         status: getStatusEfektif(s),
@@ -91,6 +92,7 @@ export function useJadwalPraktikan() {
     sesi,
     kehadiran,
     izin,
+    keanggotaanLab,
     getStatusEfektif,
     tick,
   ]);

@@ -31,6 +31,7 @@ import { formatLabelKategoriAi } from '@/services/ai';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
 import { formatHariTanggalSingkat, formatJam, titikJam } from '@/utils/format';
 import { sudahLewat, sudahMulai } from '@/utils/statusSesi';
+import { kelasIdPraktikan, sesiMilikPraktikan } from '@/utils/kelasPraktikan';
 
 const TICK_WAKTU_MS = 15_000;
 
@@ -45,6 +46,7 @@ export default function DetailSesiPraktikan() {
     currentUser,
     labs,
     tagihan,
+    keanggotaanLab,
     getSesiById,
     getStatusEfektif,
     sudahPresensi,
@@ -66,8 +68,11 @@ export default function DetailSesiPraktikan() {
   if (
     !currentUser ||
     !s ||
-    (currentUser.kelas &&
-      s.kelas.trim().toUpperCase() !== currentUser.kelas.trim().toUpperCase())
+    !sesiMilikPraktikan(
+      s,
+      kelasIdPraktikan(keanggotaanLab, currentUser.id),
+      currentUser.kelas,
+    )
   ) {
     return (
       <View
@@ -130,7 +135,8 @@ export default function DetailSesiPraktikan() {
   const tagihanTerkait = tagihanIdTampil
     ? tagihan.find((t) => t.id === tagihanIdTampil)
     : undefined;
-  const nominalDendaTampil = tagihanTerkait?.nominal ?? labSesi?.dendaNominal;
+  const nominalDendaTampil =
+    tagihanTerkait?.nominal ?? s.dendaNominal ?? labSesi?.dendaNominal;
   const izinSaya = getIzinBySesiPraktikan(s.id, currentUser.id);
 
   // Hanya izin DITERIMA yang memblokir presensi; MENUNGGU/DITOLAK tetap boleh presensi.
@@ -406,7 +412,7 @@ export default function DetailSesiPraktikan() {
                 {terlambatHadir ? (
                   <>
                     {typeof hadir.menitTerlambat === 'number' &&
-                    hadir.menitTerlambat > 0 ? (
+                      hadir.menitTerlambat > 0 ? (
                       <Text
                         style={[
                           styles.hadirDistanceText,
@@ -425,10 +431,10 @@ export default function DetailSesiPraktikan() {
                       ]}
                     >
                       {typeof nominalDendaTampil === 'number' &&
-                      nominalDendaTampil > 0
+                        nominalDendaTampil > 0
                         ? t('presensi.fine', {
-                            nominal: formatRupiah(nominalDendaTampil),
-                          })
+                          nominal: formatRupiah(nominalDendaTampil),
+                        })
                         : t('sesiDetail.fineDefault')}
                     </Text>
                     {tagihanIdTampil ? (

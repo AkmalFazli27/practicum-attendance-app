@@ -1946,6 +1946,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         koordinat,
         sudahHadir: kehadiran.some((k) => k.id === docId),
         sudahIzin: izin.some((i) => i.id === docId),
+        anggotaKelas: keanggotaanLab.some(
+          (k) =>
+            k.labId === target?.kelasId && k.uid === user.id && k.peran === 'praktikan',
+        ),
         now,
       });
       if (!hasil.ok) return hasil;
@@ -2006,7 +2010,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           : null;
         const hadirSnap = await tx.get(doc(db, 'kehadiran', docId));
         const izinSnap = await tx.get(doc(db, 'izin', docId));
-
+        const anggotaSnap = sesiData?.kelasId
+          ? await tx.get(doc(db, 'keanggotaanKelas', `${sesiData.kelasId}_${user.id}`))
+          : null;
         const hasil = evaluasiPresensi({
           sesi: sesiData,
           lab: labSnap?.exists() ? mapLab(labSnap.id, labSnap.data()) : null,
@@ -2014,6 +2020,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           koordinat,
           sudahHadir: hadirSnap.exists(),
           sudahIzin: izinSnap.exists(),
+          anggotaKelas: anggotaSnap?.exists()
+            ? anggotaSnap.data()?.peran === 'praktikan'
+            : false,
           now,
         });
         if (!hasil.ok) return hasil;

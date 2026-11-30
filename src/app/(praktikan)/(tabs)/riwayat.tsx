@@ -15,7 +15,7 @@ import { type StatusIzin } from '@/data/dummy';
 import { formatLabelKategoriAi } from '@/services/ai';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
 import { formatHariTanggalSingkat, formatJam, titikJam } from '@/utils/format';
-
+import { kelasIdPraktikan, sesiMilikPraktikan } from '@/utils/kelasPraktikan';
 type Catatan = {
   id: string;
   jenis: 'HADIR' | 'IZIN' | 'ALPHA';
@@ -38,6 +38,7 @@ export default function RiwayatScreen() {
     sesi,
     kehadiran,
     izin,
+    keanggotaanLab,
     getStatusEfektif,
     loading,
     error,
@@ -47,8 +48,7 @@ export default function RiwayatScreen() {
   const daftarCatatan = useMemo<Catatan[]>(() => {
     if (!currentUser) return [];
     const sesiAda = new Set(sesi.map((s) => s.id));
-    const normKelas = (k?: string) => (k ?? '').trim().toUpperCase();
-    const kelasSaya = normKelas(currentUser.kelas);
+    const kelasIds = kelasIdPraktikan(keanggotaanLab, currentUser.id);
 
     const hadirItems: Catatan[] = kehadiran
       .filter((k) => k.praktikanId === currentUser.id && sesiAda.has(k.sesiId))
@@ -84,7 +84,7 @@ export default function RiwayatScreen() {
       .filter(
         (s) =>
           getStatusEfektif(s) === 'SELESAI' &&
-          (!kelasSaya || normKelas(s.kelas) === kelasSaya) &&
+          sesiMilikPraktikan(s, kelasIds, currentUser.kelas) &&
           !sesiTercatat.has(s.id),
       )
       .map((s) => ({
@@ -97,7 +97,7 @@ export default function RiwayatScreen() {
     return [...hadirItems, ...izinItems, ...alphaItems].sort((a, b) =>
       (b.waktu || '').localeCompare(a.waktu || ''),
     );
-  }, [currentUser, sesi, kehadiran, izin, getStatusEfektif]);
+  }, [currentUser, sesi, kehadiran, izin, keanggotaanLab, getStatusEfektif]);
 
   const sesiMap = useMemo(() => new Map(sesi.map((s) => [s.id, s])), [sesi]);
 
@@ -229,7 +229,7 @@ export default function RiwayatScreen() {
                             style={[
                               styles.izinStatusNote,
                               item.statusIzin === 'DITERIMA' &&
-                                styles.izinStatusNoteBold,
+                              styles.izinStatusNoteBold,
                               {
                                 color:
                                   item.statusIzin === 'DITERIMA'

@@ -43,7 +43,7 @@ import {
 } from '@/theme/tokens';
 import { titikJam } from '@/utils/format';
 import { cekValiditasQr } from '@/utils/statusSesi';
-
+import { kelasIdPraktikan, sesiMilikPraktikan } from '@/utils/kelasPraktikan';
 function normKelas(k?: string): string {
   return (k ?? '').trim().toUpperCase();
 }
@@ -178,10 +178,12 @@ export default function ScanQrScreen() {
     sudahPresensi,
     getIzinBySesiPraktikan,
     markAttendance,
+    keanggotaanLab,
   } = useSession();
   const { showToast } = useToast();
   const { themeColors, language, t } = usePreferences();
   const isEn = language === 'en';
+  const kelasIds = kelasIdPraktikan(keanggotaanLab, currentUser?.id);
 
   const [permission, requestPermission] = useCameraPermissions();
   const {
@@ -265,12 +267,10 @@ export default function ScanQrScreen() {
 
   const kirimPresensi = async (sesiTarget: Sesi, tokenKode: string) => {
     if (memproses) return;
-    const kelasSaya = normKelas(currentUser?.kelas);
-
-    if (kelasSaya && normKelas(sesiTarget.kelas) !== kelasSaya) {
+    if (!sesiMilikPraktikan(sesiTarget, kelasIds, currentUser?.kelas)) {
       const msg = isEn
-        ? `This session is for class ${sesiTarget.kelas}, not your class (${currentUser?.kelas}).`
-        : `Sesi ini untuk kelas ${sesiTarget.kelas}, bukan kelasmu (${currentUser?.kelas}).`;
+        ? `This session is for class ${sesiTarget.kelas}, not your class.`
+        : `Sesi ini untuk kelas ${sesiTarget.kelas}, bukan kelasmu.`;
       showToast(msg);
       unlockLater();
       return;
@@ -361,9 +361,9 @@ export default function ScanQrScreen() {
     const labSesi = sesiTarget.labId
       ? labs.find((l) => l.id === sesiTarget.labId)
       : labs.find(
-          (l) =>
-            l.nama.trim().toLowerCase() === sesiTarget.lab.trim().toLowerCase(),
-        );
+        (l) =>
+          l.nama.trim().toLowerCase() === sesiTarget.lab.trim().toLowerCase(),
+      );
 
     setMemproses(true);
     try {
@@ -456,7 +456,6 @@ export default function ScanQrScreen() {
     scannedLock.current = true;
 
     const raw = (result.data ?? '').trim();
-    const kelasSaya = normKelas(currentUser?.kelas);
 
     const matchPath = raw.match(/presensi\/([^/?#\s]+)/i);
     const matchToken = raw.match(/[?&]token=([^&#\s]+)/i);
@@ -480,8 +479,7 @@ export default function ScanQrScreen() {
 
     const sesiKelasLain = sesi.find(
       (s) =>
-        kelasSaya &&
-        normKelas(s.kelas) !== kelasSaya &&
+        !sesiMilikPraktikan(s, kelasIds, currentUser?.kelas) &&
         (raw.toUpperCase().includes(normKelas(s.kelas)) ||
           raw.toLowerCase().includes(s.namaPraktikum.toLowerCase())),
     );
@@ -526,11 +524,10 @@ export default function ScanQrScreen() {
       return;
     }
 
-    const kelasSaya = normKelas(currentUser?.kelas);
     const sesiDibuka = sesi.filter((s) => getStatusEfektif(s) === 'DIBUKA');
     const cocokKelasSaya = sesiDibuka.find(
       (s) =>
-        (!kelasSaya || normKelas(s.kelas) === kelasSaya) &&
+        sesiMilikPraktikan(s, kelasIds, currentUser?.kelas) &&
         (s.qrToken ?? '').trim().toUpperCase() === kodeBersih,
     );
 
@@ -541,15 +538,14 @@ export default function ScanQrScreen() {
 
     const cocokKelasLain = sesiDibuka.find(
       (s) =>
-        kelasSaya &&
-        normKelas(s.kelas) !== kelasSaya &&
+        !sesiMilikPraktikan(s, kelasIds, currentUser?.kelas) &&
         (s.qrToken ?? '').trim().toUpperCase() === kodeBersih,
     );
     if (cocokKelasLain) {
       setGalatKode(
         isEn
-          ? `This code belongs to class ${cocokKelasLain.kelas}, not your class (${currentUser?.kelas}).`
-          : `Kode presensi ini untuk kelas ${cocokKelasLain.kelas}, bukan kelasmu (${currentUser?.kelas}).`,
+          ? `This code belongs to class ${cocokKelasLain.kelas}, not your class.`
+          : `Kode presensi ini untuk kelas ${cocokKelasLain.kelas}, bukan kelasmu.`,
       );
       return;
     }
@@ -563,7 +559,7 @@ export default function ScanQrScreen() {
 
   const handleRequestOrSettings = async () => {
     if (permission && !permission.canAskAgain && Platform.OS !== 'web') {
-      await Linking.openSettings().catch(() => {});
+      await Linking.openSettings().catch(() => { });
       return;
     }
     await requestPermission();
