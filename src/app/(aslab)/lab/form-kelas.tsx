@@ -43,6 +43,8 @@ import {
   useAslabStore,
   type IndeksHari,
 } from '@/components/aslab/lab/aslabStore';
+import { PickerJam } from '@/components/asisten/PickerJam';
+import { PickerTanggal } from '@/components/asisten/PickerTanggal';
 import {
   HEADER_CSV,
   pilihDanBacaCsv,
@@ -1259,45 +1261,28 @@ export default function FormKelasScreen() {
               />
 
               <View style={s.twoCol}>
-                <View style={{ flex: 1, gap: 6 }}>
-                  <Text style={s.inputLabel}>
-                    {tx('Jam Mulai (HH:mm)', 'Start Time')}
-                  </Text>
-                  <TextInput
-                    value={jamMulai}
-                    onChangeText={setJamMulai}
-                    placeholder="09:40"
-                    placeholderTextColor={tc.textMuted}
-                    style={s.textInput}
-                  />
-                </View>
-                <View style={{ flex: 1, gap: 6 }}>
-                  <Text style={s.inputLabel}>
-                    {tx('Jam Selesai (HH:mm)', 'End Time')}
-                  </Text>
-                  <TextInput
-                    value={jamSelesai}
-                    onChangeText={setJamSelesai}
-                    placeholder="11:40"
-                    placeholderTextColor={tc.textMuted}
-                    style={s.textInput}
-                  />
-                </View>
+                <PickerJam
+                  label={tx('Jam Mulai', 'Start Time')}
+                  value={jamMulai}
+                  onChange={setJamMulai}
+                  minJam={7}
+                  maxJam={20}
+                />
+                <PickerJam
+                  label={tx('Jam Selesai', 'End Time')}
+                  value={jamSelesai}
+                  onChange={setJamSelesai}
+                  minJam={7}
+                  maxJam={20}
+                />
               </View>
 
               <View style={s.inputContainer}>
-                <Text style={s.inputLabel}>
-                  {tx(
-                    'Mulai Minggu Praktikum (YYYY-MM-DD)',
-                    'Start Week Date (YYYY-MM-DD)',
-                  )}
-                </Text>
-                <TextInput
+                <PickerTanggal
+                  label={tx('Mulai Minggu Praktikum', 'Start Week Date')}
                   value={tanggalMulai}
-                  onChangeText={setTanggalMulai}
-                  placeholder="2026-11-28"
-                  placeholderTextColor={tc.textMuted}
-                  style={s.textInput}
+                  onChange={setTanggalMulai}
+                  minTanggal="2020-01-01"
                 />
                 <View style={s.autoDatePill}>
                   <CalendarClock size={14} color={tc.sesiDibukaFg} />

@@ -496,6 +496,7 @@ const id = {
     runningSessionsLabel: 'Sesi berjalan',
     activityTitle: 'Aktivitas Lab',
     liveBadge: 'Live',
+    noRunningClass: 'Tidak ada kelas yang sedang berlangsung',
     noLabsTitle: 'Belum ada lab',
     noLabsBody: 'Data laboratorium akan tampil di sini.',
     statusOngoing: 'Berlangsung',

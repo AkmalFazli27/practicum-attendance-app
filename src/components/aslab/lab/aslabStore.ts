@@ -34,6 +34,58 @@ export const DAFTAR_HARI_EN: Record<IndeksHari, string> = {
 
 export const HARI_AKTIF_KAMPUS: IndeksHari[] = [1, 2, 3, 4, 5, 6];
 
+const keMenitJam = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+};
+
+/**
+ * Cek apakah sesi yang akan disimpan/diubah bentrok dengan sesi lain
+ * di tanggal dan ruangan lab yang sama dengan jam yang beririsan.
+ * - Tanggal sama + Lab sama + Jam beririsan => bentrok (ditolak).
+ * - Tanggal sama + Lab sama + Jam tidak beririsan => boleh.
+ * - Tanggal sama + Lab berbeda => boleh.
+ * - Tanggal berbeda (selama lab kosong di jam tsb) => boleh.
+ */
+export function cariBentrokJadwalSesi(
+  semuaSesi: Sesi[],
+  kandidat: {
+    id?: string;
+    tanggal: string;
+    jamMulai: string;
+    jamSelesai: string;
+    ruanganLabId: string;
+    ruanganLabNama?: string;
+  },
+): Sesi | null {
+  const tgl = kandidat.tanggal.trim();
+  const mulai = keMenitJam(kandidat.jamMulai.trim());
+  const selesai = keMenitJam(kandidat.jamSelesai.trim());
+  const targetLabId = kandidat.ruanganLabId.trim().toLowerCase();
+  const targetLabNama = (kandidat.ruanganLabNama ?? '').trim().toLowerCase();
+
+  for (const lain of semuaSesi) {
+    if (kandidat.id && lain.id === kandidat.id) continue;
+    if (lain.tanggal.trim() !== tgl) continue;
+
+    const lainLabId = (lain.labId ?? '').trim().toLowerCase();
+    const lainLabNama = (lain.lab ?? '').trim().toLowerCase();
+    const labSama =
+      (targetLabId !== '' && lainLabId !== '' && targetLabId === lainLabId) ||
+      (targetLabNama !== '' &&
+        lainLabNama !== '' &&
+        targetLabNama === lainLabNama);
+    if (!labSama) continue;
+
+    const lainMulai = keMenitJam(lain.jamMulai);
+    const lainSelesai = keMenitJam(lain.jamSelesai);
+    if (mulai < lainSelesai && lainMulai < selesai) {
+      return lain;
+    }
+  }
+  return null;
+}
+
 export interface RuangLabFisik {
   id: string;
   nama: string;
@@ -69,6 +121,7 @@ export interface KelasPraktikumItem {
   jamMulai: string;
   jamSelesai: string;
   tanggalMulai: string;
+  asprakIds: string[];
 }
 
 export interface SesiPertemuan extends Sesi {
@@ -202,6 +255,12 @@ export function useAslabStore() {
     return kelasPraktikum
       .map((k) => {
         const r = ruanganLabs.find((x) => x.id === k.labId);
+        const asprakDariAnggota = keanggotaanLab
+          .filter((a) => a.labId === k.id && a.peran === 'asprak')
+          .map((a) => a.uid);
+        const asprakGabungan = Array.from(
+          new Set([...(k.asprakIds ?? []), ...asprakDariAnggota]),
+        );
         return {
           id: k.id,
           mataKuliah: k.mataKuliahNama,
@@ -220,10 +279,11 @@ export function useAslabStore() {
           jamMulai: k.jamMulai,
           jamSelesai: k.jamSelesai,
           tanggalMulai: k.tanggalMulai || hariIniYmd(),
+          asprakIds: asprakGabungan,
         };
       })
       .sort((a, b) => a.namaKelas.localeCompare(b.namaKelas));
-  }, [kelasPraktikum, ruanganLabs]);
+  }, [kelasPraktikum, ruanganLabs, keanggotaanLab]);
 
   // 3. Mata kuliah dari koleksi mataKuliah.
   const mataKuliahList = useMemo<KonfigurasiMatkul[]>(
@@ -506,6 +566,7 @@ export function useAslabStore() {
         jamMulai: input.jamMulai,
         jamSelesai: input.jamSelesai,
         tanggalMulai,
+        asprakIds,
       };
 
       const galat: string[] = [];
@@ -691,14 +752,41 @@ export function useAslabStore() {
   const pindahKelasAnggota = useCallback(
     async (uid: string, dariKelasId: string, keKelasId: string) => {
       if (dariKelasId === keKelasId) {
-        return { ok: false as const, alasan: 'Kelas tujuan sama dengan kelas asal.' };
+        return {
+          ok: false as const,
+          alasan: 'Kelas tujuan sama dengan kelas asal.',
+        };
       }
-      if (!kelasList.some((k) => k.id === keKelasId)) {
-        return { ok: false as const, alasan: 'Kelas tujuan tidak ditemukan.' };
+      const klsAsal = kelasList.find((k) => k.id === dariKelasId);
+      const klsTujuan = kelasList.find((k) => k.id === keKelasId);
+      if (!klsAsal || !klsTujuan) {
+        return {
+          ok: false as const,
+          alasan: 'Kelas asal atau kelas tujuan tidak ditemukan.',
+        };
+      }
+      if (
+        klsAsal.mataKuliah.trim().toLowerCase() !==
+        klsTujuan.mataKuliah.trim().toLowerCase()
+      ) {
+        return {
+          ok: false as const,
+          alasan:
+            'Pindah kelas hanya dapat dilakukan antar kelas pada mata kuliah yang sama.',
+        };
+      }
+      const terdaftarDiAsal = keanggotaanAll.some(
+        (k) => k.labId === dariKelasId && k.uid === uid,
+      );
+      if (!terdaftarDiAsal) {
+        return {
+          ok: false as const,
+          alasan: 'Anggota belum terdaftar pada kelas asal tersebut.',
+        };
       }
       return pindahAnggota(uid, dariKelasId, keKelasId);
     },
-    [kelasList, pindahAnggota],
+    [kelasList, keanggotaanAll, pindahAnggota],
   );
 
   // Auto-generate / reset pertemuan 1..N sesuai hari rutin kelas (misal setiap Jumat).
@@ -751,6 +839,26 @@ export function useAslabStore() {
       // labId = id ruangan fisik (labs/{labId}) untuk GPS presensi.
       const kelasSesi = kelasList.find((k) => k.id === kelasIdPakai);
       const labId = ruangPilihan?.id ?? kelasSesi?.ruanganLabId ?? ruang?.id ?? 'lab-b';
+
+      // Validasi bentrok jadwal: dilarang mengubah ke tanggal + lab sama dengan jam beririsan
+      const bentrok = cariBentrokJadwalSesi(sesi, {
+        id: idPakai,
+        tanggal: input.tanggal,
+        jamMulai: input.jamMulai,
+        jamSelesai: input.jamSelesai,
+        ruanganLabId: labId,
+        ruanganLabNama: labNama,
+      });
+      if (bentrok) {
+        const labelPertemuan = bentrok.pertemuanKe
+          ? ` · P${bentrok.pertemuanKe}`
+          : '';
+        return {
+          id: idPakai,
+          gagalSimpan: `Bentrok di ${labNama} dengan ${bentrok.namaPraktikum} ${bentrok.kelas}${labelPertemuan} (${bentrok.jamMulai}–${bentrok.jamSelesai}). Pilih jam, hari, atau lab lain.`,
+        };
+      }
+
       const asistenPengampu =
         existing?.asistenId ??
         asprakKelas(kelasIdPakai ?? '')[0] ??

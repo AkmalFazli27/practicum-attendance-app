@@ -27,6 +27,15 @@ import {
   type ThemeColors,
 } from '@/theme/tokens';
 import { formatTanggalSingkat, titikJam } from '@/utils/format';
+import { getStatusEfektif, sudahLewat, sudahMulai } from '@/utils/statusSesi';
+
+function formatNamaKelasSesi(s: Sesi): string {
+  const mk = s.namaPraktikum.trim();
+  const kls = (s.kelas ?? '').trim();
+  if (!kls) return mk;
+  if (mk.toLowerCase().endsWith(kls.toLowerCase())) return mk;
+  return `${mk} ${kls}`;
+}
 
 function warnaStatus(tc: ThemeColors, s: StatusKegiatan) {
   switch (s) {
@@ -63,7 +72,7 @@ function warnaStatus(tc: ThemeColors, s: StatusKegiatan) {
 
 export default function BerandaAslabScreen() {
   const { t } = useTranslation();
-  const { themeColors: tc } = usePreferences();
+  const { themeColors: tc, language } = usePreferences();
 
   const {
     currentUser,
@@ -74,7 +83,7 @@ export default function BerandaAslabScreen() {
     error,
     retrySync,
   } = useSession();
-  const { ruanganLabs, sesiAll, keanggotaanAll } = useAslabStore();
+  const { ruanganLabs, kelasList, sesiAll, keanggotaanAll } = useAslabStore();
 
   const [rentang, setRentang] = useState<RentangDashboard>('hari');
   const s = useMemo(() => makeStyles(tc), [tc]);
@@ -108,6 +117,50 @@ export default function BerandaAslabScreen() {
     [rentang, labsGabungan, sesiAll, users, keanggotaanAll, tagihan],
   );
 
+  // Evaluasi real-time per ruangan lab tepat pada jam Aslab membuka aplikasi
+  const livePerLab = useMemo(() => {
+    const now = Date.now();
+    return labsGabungan.map((lab) => {
+      const kelasDiRuangIds = new Set(
+        kelasList
+          .filter(
+            (k) =>
+              k.ruanganLabId === lab.id ||
+              k.ruanganLabNama.trim().toLowerCase() ===
+                lab.nama.trim().toLowerCase(),
+          )
+          .map((k) => k.id),
+      );
+
+      const sesiSedangBerjalan = sesiAll.filter((ss) => {
+        const cocokRuang =
+          ss.labId === lab.id ||
+          (ss.labId ? kelasDiRuangIds.has(ss.labId) : false) ||
+          (ss.kelasId ? kelasDiRuangIds.has(ss.kelasId) : false) ||
+          ss.lab.trim().toLowerCase() === lab.nama.trim().toLowerCase();
+        if (!cocokRuang) return false;
+
+        const efektif = getStatusEfektif(ss, now);
+        if (efektif === 'DIBUKA') return true;
+        return (
+          ss.status !== 'SELESAI' && sudahMulai(ss, now) && !sudahLewat(ss, now)
+        );
+      });
+
+      return {
+        lab,
+        sedangBerjalan: sesiSedangBerjalan,
+      };
+    });
+  }, [labsGabungan, kelasList, sesiAll]);
+
+  const totalSesiBerjalanLive = useMemo(
+    () =>
+      new Set(livePerLab.flatMap((item) => item.sedangBerjalan.map((x) => x.id)))
+        .size,
+    [livePerLab],
+  );
+
   if (currentUser && currentUser.peran !== 'aslab') {
     return <Redirect href="/" />;
   }
@@ -136,13 +189,6 @@ export default function BerandaAslabScreen() {
     currentUser?.nama?.trim().split(/\s+/)[0] || t('aslab.fallbackName');
   const namaLab = (id?: string, fallback?: string) =>
     labsGabungan.find((l) => l.id === id)?.nama ?? fallback ?? '-';
-
-  const labelStatus: Record<StatusKegiatan, string> = {
-    BERLANGSUNG: t('aslab.statusOngoing'),
-    TERJADWAL: t('aslab.statusScheduled'),
-    SELESAI: t('aslab.statusFinished'),
-    TANPA_KEGIATAN: t('aslab.statusIdle'),
-  };
 
   const renderSesi = (x: Sesi, tampilJam = true) => (
     <View key={x.id} style={s.kartu}>
@@ -176,14 +222,10 @@ export default function BerandaAslabScreen() {
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={s.heroKicker}>{t('aslab.opsKicker')}</Text>
               <Text style={s.heroTitle}>
-                {data.berlangsung.length > 0
+                {totalSesiBerjalanLive > 0
                   ? t('aslab.opsActiveTitle')
                   : t('aslab.opsIdleTitle')}
               </Text>
-            </View>
-            <View style={s.heroPill}>
-              <View style={s.heroDot} />
-              <Text style={s.heroPillText}>{t('aslab.opsLivePill')}</Text>
             </View>
           </View>
 
@@ -203,7 +245,7 @@ export default function BerandaAslabScreen() {
             </View>
             <View style={s.heroVertLine} />
             <View style={s.heroStatCol}>
-              <Text style={s.heroStatNum}>{data.berlangsung.length}</Text>
+              <Text style={s.heroStatNum}>{totalSesiBerjalanLive}</Text>
               <Text style={s.heroStatLabel}>
                 {t('aslab.runningSessionsLabel')}
               </Text>
@@ -214,30 +256,29 @@ export default function BerandaAslabScreen() {
         {/* Aktivitas Laboratorium Real-Time */}
         <View style={s.liveHeaderRow}>
           <Text style={s.liveTitle}>{t('aslab.activityTitle')}</Text>
-          <View style={s.liveBadge}>
-            <View style={s.liveBadgeDot} />
-            <Text style={s.liveBadgeText}>{t('aslab.liveBadge')}</Text>
-          </View>
         </View>
 
-        {data.perLab.length === 0 ? (
+        {livePerLab.length === 0 ? (
           <EmptyState
             judul={t('aslab.noLabsTitle')}
             pesan={t('aslab.noLabsBody')}
           />
         ) : (
           <View style={s.groupedLabBox}>
-            {data.perLab.map(({ lab, status }, idx) => {
-              const w = warnaStatus(tc, status);
-              const sesiTerkait = sesiAll.find(
-                (ss) =>
-                  ss.labId === lab.id ||
-                  ss.lab.trim().toLowerCase() === lab.nama.trim().toLowerCase(),
-              );
-              const badgeTeks =
-                status === 'TERJADWAL' && sesiTerkait
-                  ? titikJam(sesiTerkait.jamMulai)
-                  : labelStatus[status];
+            {livePerLab.map(({ lab, sedangBerjalan }, idx) => {
+              const adaBerlangsung = sedangBerjalan.length > 0;
+              const statusLive: StatusKegiatan = adaBerlangsung
+                ? 'BERLANGSUNG'
+                : 'TANPA_KEGIATAN';
+              const w = warnaStatus(tc, statusLive);
+              const teksKelasBerjalan = adaBerlangsung
+                ? sedangBerjalan.map(formatNamaKelasSesi).join(', ')
+                : t('aslab.noRunningClass', {
+                    defaultValue:
+                      language === 'en'
+                        ? 'No class currently in progress'
+                        : 'Tidak ada kelas yang sedang berlangsung',
+                  });
 
               return (
                 <View
@@ -255,12 +296,7 @@ export default function BerandaAslabScreen() {
                       {lab.nama}
                     </Text>
                     <Text style={s.labSubTeks} numberOfLines={1}>
-                      {sesiTerkait?.namaPraktikum ?? lab.alamat}
-                    </Text>
-                  </View>
-                  <View style={[s.badge, { backgroundColor: w.bg }]}>
-                    <Text style={[s.teksBadge, { color: w.fg }]}>
-                      {badgeTeks}
+                      {teksKelasBerjalan}
                     </Text>
                   </View>
                 </View>

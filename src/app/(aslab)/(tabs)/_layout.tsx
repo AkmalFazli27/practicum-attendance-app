@@ -61,22 +61,29 @@ export default function AslabTabs() {
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
       <AppHeader />
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          tabBarShowLabel: true,
-          tabBarStyle: {
-            backgroundColor: themeColors.surface,
-            borderTopWidth: 1,
-            borderTopColor: themeColors.border,
-            height: layout.tabBarHeight + insets.bottom,
-            paddingBottom: Math.max(insets.bottom, 10),
-            paddingTop: 8,
-          },
-          tabBarItemStyle: { justifyContent: 'center' },
-          tabBarIconStyle: { display: 'none' },
-        }}
-      >
+      <View style={styles.tabsWrap}>
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            animation: 'none',
+            freezeOnBlur: true,
+            sceneStyle: {
+              backgroundColor: themeColors.background,
+              overflow: 'hidden',
+            },
+            tabBarShowLabel: true,
+            tabBarStyle: {
+              backgroundColor: themeColors.surface,
+              borderTopWidth: 1,
+              borderTopColor: themeColors.border,
+              height: layout.tabBarHeight + insets.bottom,
+              paddingBottom: Math.max(insets.bottom, 10),
+              paddingTop: 8,
+            },
+            tabBarItemStyle: { justifyContent: 'center' },
+            tabBarIconStyle: { display: 'none' },
+          }}
+        >
         <Tabs.Screen
           name="beranda-aslab"
           options={{
@@ -134,7 +141,8 @@ export default function AslabTabs() {
             ),
           }}
         />
-      </Tabs>
+        </Tabs>
+      </View>
     </View>
   );
 }
@@ -143,6 +151,11 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+    overflow: 'hidden',
+  },
+  tabsWrap: {
+    flex: 1,
+    overflow: 'hidden',
   },
   tabItem: {
     alignItems: 'center',

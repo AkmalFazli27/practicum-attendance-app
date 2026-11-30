@@ -1,21 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
-import { Redirect } from 'expo-router';
-import { Clock, Receipt, Wallet } from 'lucide-react-native';
+import { Redirect, router } from 'expo-router';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  History,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import {
   EmptyState,
-  FilterChip,
   FilterRentang,
-  MetricCard,
-  SectionHeading,
   StatusPembayaranBadge,
   type RentangDashboard,
 } from '@/components/ui';
@@ -39,11 +47,16 @@ const rupiah = (n: number) => `Rp${n.toLocaleString('id-ID')}`;
 type FilterStatusTagihan = 'ALL' | Tagihan['status'];
 
 /**
- * Tab Denda & Keuangan Aslab (dipisahkan dari Beranda ke Navbar utama).
+ * Tab Denda & Keuangan Aslab.
+ * Dirombak bergaya fintech modern: hero saldo denda + tombol akses cepat
+ * Log Transaksi (halaman tersendiri), filter pill lime, pencarian cepat,
+ * dan daftar tagihan ringkas dalam satu container bersih.
  */
 export default function DendaAslabScreen() {
   const { t } = useTranslation();
-  const { themeColors: tc } = usePreferences();
+  const { themeColors: tc, language } = usePreferences();
+  const isEn = language === 'en';
+  const tx = (id: string, en: string) => (isEn ? en : id);
 
   const {
     currentUser,
@@ -59,6 +72,7 @@ export default function DendaAslabScreen() {
 
   const [rentang, setRentang] = useState<RentangDashboard>('bulan');
   const [filterStatus, setFilterStatus] = useState<FilterStatusTagihan>('ALL');
+  const [query, setQuery] = useState('');
   const s = useMemo(() => makeStyles(tc), [tc]);
 
   const data = useMemo(
@@ -75,9 +89,18 @@ export default function DendaAslabScreen() {
   );
 
   const barisTerfilter = useMemo(() => {
-    if (filterStatus === 'ALL') return data.keuangan.baris;
-    return data.keuangan.baris.filter((b) => b.tagihan.status === filterStatus);
-  }, [data.keuangan.baris, filterStatus]);
+    const q = query.trim().toLowerCase();
+    return data.keuangan.baris.filter((b) => {
+      if (filterStatus !== 'ALL' && b.tagihan.status !== filterStatus) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        b.namaPraktikan.toLowerCase().includes(q) ||
+        b.namaSesi.toLowerCase().includes(q)
+      );
+    });
+  }, [data.keuangan.baris, filterStatus, query]);
 
   if (currentUser && currentUser.peran !== 'aslab') {
     return <Redirect href="/" />;
@@ -111,99 +134,234 @@ export default function DendaAslabScreen() {
     { key: 'DIBEBASKAN', label: t('aslab.filterWaived') },
   ];
 
+  const renderStatusIcon = (status: Tagihan['status']) => {
+    if (status === 'PAID') {
+      return (
+        <View
+          style={[s.rowIconWrap, { backgroundColor: tc.pembayaranSuccessBg }]}
+        >
+          <CheckCircle2 size={18} color={tc.pembayaranSuccessFg} />
+        </View>
+      );
+    }
+    if (status === 'PENDING') {
+      return (
+        <View
+          style={[s.rowIconWrap, { backgroundColor: tc.pembayaranPendingBg }]}
+        >
+          <Clock size={18} color={tc.pembayaranPendingFg} />
+        </View>
+      );
+    }
+    if (status === 'DIBEBASKAN') {
+      return (
+        <View
+          style={[
+            s.rowIconWrap,
+            { backgroundColor: tc.pembayaranDibebaskanBg },
+          ]}
+        >
+          <ShieldCheck size={18} color={tc.pembayaranDibebaskanFg} />
+        </View>
+      );
+    }
+    return (
+      <View style={[s.rowIconWrap, { backgroundColor: tc.pembayaranFailedBg }]}>
+        <AlertCircle size={18} color={tc.pembayaranFailedFg} />
+      </View>
+    );
+  };
+
   return (
     <View style={s.layar}>
       <ScrollView
         contentContainerStyle={s.isi}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={s.judul}>{t('aslab.finesTitle')}</Text>
-
-        <FilterRentang value={rentang} onChange={setRentang} />
-
-        {/* Ringkasan Nominal */}
-        <View style={s.baris}>
-          <MetricCard
-            icon={<Wallet size={20} color={tc.textPrimary} />}
-            value={rupiah(data.keuangan.totalTerbayar)}
-            label={t('aslab.paidMetric')}
-          />
-          <MetricCard
-            dark
-            icon={<Clock size={20} color={tc.onPrimary} />}
-            value={rupiah(data.keuangan.totalTertunggak)}
-            label={t('aslab.outstandingMetric')}
-          />
+        <View style={s.headerBlock}>
+          <Text style={s.judul}>{t('aslab.finesTitle')}</Text>
+          <FilterRentang value={rentang} onChange={setRentang} />
         </View>
 
-        {/* Filter Status Tagihan */}
+        {/* Hero Keuangan + Akses Cepat Log Transaksi */}
+        <View style={s.heroCard}>
+          <View style={s.heroTop}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={s.heroKicker}>
+                {tx('DENDA TERKUMPUL', 'COLLECTED FINES')}
+              </Text>
+              <Text style={s.heroAmount}>
+                {rupiah(data.keuangan.totalTerbayar)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={s.heroDivider} />
+
+          <View style={s.heroStatsRow}>
+            <View style={s.heroStatItem}>
+              <Text style={s.heroStatLabel}>
+                {t('aslab.outstandingMetric')}
+              </Text>
+              <Text style={s.heroStatValue}>
+                {rupiah(data.keuangan.totalTertunggak)}
+              </Text>
+            </View>
+            <View style={s.heroStatSep} />
+            <View style={s.heroStatItem}>
+              <Text style={s.heroStatLabel}>
+                {tx('Total Tagihan', 'Total Invoices')}
+              </Text>
+              <Text style={s.heroStatValue}>
+                {data.keuangan.baris.length} {tx('tagihan', 'items')}
+              </Text>
+            </View>
+          </View>
+
+          {/* Tombol Log Transaksi — pindah dari list panjang di bawah menjadi fitur klik */}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/log-transaksi' as any)}
+            style={({ pressed }) => [s.logActionBtn, pressed && s.pressed]}
+          >
+            <View style={s.logActionIcon}>
+              <History size={18} color={tc.onPrimary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.logActionTitle}>
+                {tx('Log Transaksi Pembayaran', 'Payment Transaction Log')}
+              </Text>
+              <Text style={s.logActionSub}>
+                {pembayaran.length > 0
+                  ? tx(
+                      `${pembayaran.length} transaksi tercatat · Ketuk untuk lihat detail`,
+                      `${pembayaran.length} transactions recorded · Tap to view`,
+                    )
+                  : tx(
+                      'Belum ada transaksi · Ketuk untuk membuka riwayat',
+                      'No transactions yet · Tap to open history',
+                    )}
+              </Text>
+            </View>
+            <ChevronRight size={18} color={tc.textOnDarkMuted} />
+          </Pressable>
+        </View>
+
+        {/* Filter Status Tagihan (Pill Lime Aktif) */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={s.filterScroll}
           contentContainerStyle={s.filterRow}
         >
-          {opsiFilter.map((f) => (
-            <FilterChip
-              key={f.key}
-              label={f.label}
-              aktif={filterStatus === f.key}
-              onPress={() => setFilterStatus(f.key)}
-            />
-          ))}
+          {opsiFilter.map((f) => {
+            const aktif = filterStatus === f.key;
+            return (
+              <Pressable
+                key={f.key}
+                accessibilityRole="button"
+                onPress={() => setFilterStatus(f.key)}
+                style={({ pressed }) => [
+                  s.filterPill,
+                  aktif && s.filterPillActive,
+                  pressed && s.pressed,
+                ]}
+              >
+                <Text style={[s.filterText, aktif && s.filterTextActive]}>
+                  {f.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </ScrollView>
 
-        <SectionHeading title={t('aslab.invoicesHeading')} />
-
-        {barisTerfilter.length === 0 ? (
-          <EmptyState
-            judul={t('aslab.noFinesTitle')}
-            pesan={t('aslab.noFinesBody')}
-          />
-        ) : (
-          barisTerfilter.map(({ tagihan: tg, namaPraktikan, namaSesi }) => (
-            <View key={tg.id} style={s.kartu}>
-              <View style={s.barisSpasi}>
-                <Text style={[s.kartuJudul, { flex: 1 }]} numberOfLines={1}>
-                  {namaPraktikan}
-                </Text>
-                <StatusPembayaranBadge status={tg.status} />
-              </View>
-              <Text style={s.teks}>
-                {namaSesi} · {rupiah(tg.nominal)}
-              </Text>
-              <Text style={s.metaTeks}>
-                {t('aslab.lateMinutesLine', { menit: tg.menitTerlambat })} ·{' '}
-                {formatTanggalSingkat(tg.dibuatPada.slice(0, 10))}
-              </Text>
+        {/* Container Daftar Tagihan Denda */}
+        <View style={s.sheetCard}>
+          <View style={s.sheetHeaderRow}>
+            <Text style={s.sheetTitle}>{t('aslab.invoicesHeading')}</Text>
+            <View style={s.countBadge}>
+              <Text style={s.countBadgeText}>{barisTerfilter.length}</Text>
             </View>
-          ))
-        )}
+          </View>
 
-        {pembayaran.length > 0 ? (
-          <>
-            <SectionHeading title={t('aslab.paymentLogsHeading')} />
-            {pembayaran.map((p) => {
-              const mhs = users.find((u) => u.id === p.praktikanId);
-              return (
-                <View key={p.id} style={s.kartu}>
-                  <View style={s.barisSpasi}>
-                    <View style={s.rowLeft}>
-                      <Receipt size={16} color={tc.textSecondary} />
-                      <Text style={s.kartuJudul} numberOfLines={1}>
-                        {mhs?.nama ?? p.praktikanId}
-                      </Text>
+          {/* Search Bar Cepat */}
+          <View style={s.searchBox}>
+            <Search size={16} color={tc.textMuted} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder={tx(
+                'Cari nama praktikan atau mata kuliah...',
+                'Search student or course...',
+              )}
+              placeholderTextColor={tc.textMuted}
+              style={s.searchInput}
+              returnKeyType="search"
+            />
+            {query.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setQuery('')}
+                hitSlop={8}
+              >
+                <X size={15} color={tc.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {barisTerfilter.length === 0 ? (
+            <View style={s.emptyWrap}>
+              <EmptyState
+                judul={t('aslab.noFinesTitle')}
+                pesan={t('aslab.noFinesBody')}
+              />
+            </View>
+          ) : (
+            <View style={s.listWrap}>
+              {barisTerfilter.map(
+                ({ tagihan: tg, namaPraktikan, namaSesi }, idx) => {
+                  const isPaid = tg.status === 'PAID';
+                  return (
+                    <View
+                      key={tg.id}
+                      style={[s.invoiceRow, idx > 0 && s.invoiceRowDivider]}
+                    >
+                      {renderStatusIcon(tg.status)}
+
+                      <View style={s.invoiceCenter}>
+                        <Text style={s.invoiceName} numberOfLines={1}>
+                          {namaPraktikan}
+                        </Text>
+                        <Text style={s.invoiceCourse} numberOfLines={1}>
+                          {namaSesi} ·{' '}
+                          {t('aslab.lateMinutesLine', {
+                            menit: tg.menitTerlambat,
+                          })}
+                        </Text>
+                        <Text style={s.invoiceDate}>
+                          {formatTanggalSingkat(tg.dibuatPada.slice(0, 10))}
+                        </Text>
+                      </View>
+
+                      <View style={s.invoiceRight}>
+                        <Text
+                          style={[
+                            s.invoiceAmount,
+                            isPaid && { color: tc.pembayaranSuccessFg },
+                          ]}
+                        >
+                          {isPaid ? '+' : ''}
+                          {rupiah(tg.nominal)}
+                        </Text>
+                        <StatusPembayaranBadge status={tg.status} />
+                      </View>
                     </View>
-                    <Text style={s.nominalTeks}>{rupiah(p.nominal)}</Text>
-                  </View>
-                  <Text style={s.metaTeks}>
-                    {p.metode ?? 'Midtrans'} · {p.status.toUpperCase()} ·{' '}
-                    {formatTanggalSingkat(p.diperbaruiPada.slice(0, 10))}
-                  </Text>
-                </View>
-              );
-            })}
-          </>
-        ) : null}
+                  );
+                },
+              )}
+            </View>
+          )}
+        </View>
       </ScrollView>
     </View>
   );
@@ -214,7 +372,7 @@ const makeStyles = (tc: ThemeColors) =>
     layar: { flex: 1, backgroundColor: tc.background },
     isi: {
       paddingHorizontal: layout.screenPadding,
-      paddingTop: spacing.s5,
+      paddingTop: spacing.s4,
       paddingBottom: layout.tabContentBottomPadding,
       gap: spacing.s4,
     },
@@ -224,47 +382,218 @@ const makeStyles = (tc: ThemeColors) =>
       padding: spacing.s6,
       backgroundColor: tc.background,
     },
-    titleWrap: { gap: 3 },
-    kicker: {
+    headerBlock: {
+      gap: spacing.s3,
+    },
+    judul: {
+      ...tipe.h1,
+      color: tc.textPrimary,
+    },
+    heroCard: {
+      backgroundColor: tc.graphite,
+      borderRadius: 24,
+      padding: spacing.s5,
+      gap: spacing.s4,
+    },
+    heroTop: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+    },
+    heroKicker: {
       ...tipe.micro,
       fontFamily: fontFamily.bold,
       letterSpacing: 1.1,
-      color: tc.textMuted,
+      color: tc.primary,
     },
-    judul: { ...tipe.h1, color: tc.textPrimary },
-    subjudul: {
-      ...tipe.caption,
-      color: tc.textSecondary,
-      lineHeight: 18,
+    heroAmount: {
+      fontSize: 32,
+      lineHeight: 38,
+      fontFamily: fontFamily.extrabold,
+      color: tc.onGraphite,
+      letterSpacing: -0.6,
     },
-    baris: { flexDirection: 'row', gap: spacing.s3 },
-    filterRow: { gap: spacing.s2 },
-    barisSpasi: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: spacing.s2,
+    heroDivider: {
+      height: 1,
+      backgroundColor: tc.graphiteSurface,
     },
-    rowLeft: {
+    heroStatsRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.s2,
+    },
+    heroStatItem: {
       flex: 1,
+      gap: 3,
     },
-    kartu: {
+    heroStatSep: {
+      width: 1,
+      height: 28,
+      backgroundColor: tc.graphiteSurface,
+      marginHorizontal: spacing.s3,
+    },
+    heroStatLabel: {
+      ...tipe.micro,
+      color: tc.textOnDarkMuted,
+    },
+    heroStatValue: {
+      fontSize: 15,
+      fontFamily: fontFamily.bold,
+      color: tc.onGraphite,
+    },
+    logActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.s3,
+      backgroundColor: tc.graphiteSurface,
+      borderRadius: 16,
+      paddingHorizontal: 12,
+      paddingVertical: 11,
+    },
+    logActionIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      backgroundColor: tc.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    logActionTitle: {
+      fontSize: 13.5,
+      fontFamily: fontFamily.bold,
+      color: tc.onGraphite,
+    },
+    logActionSub: {
+      fontSize: 11.5,
+      fontFamily: fontFamily.medium,
+      color: tc.textOnDarkMuted,
+      marginTop: 1,
+    },
+    filterScroll: {
+      marginHorizontal: -layout.screenPadding,
+    },
+    filterRow: {
+      paddingHorizontal: layout.screenPadding,
+      gap: spacing.s2,
+      paddingVertical: 2,
+    },
+    filterPill: {
+      paddingHorizontal: 15,
+      paddingVertical: 8,
+      borderRadius: radius.pill,
       backgroundColor: tc.surface,
-      borderRadius: radius.card,
+      borderWidth: 1,
+      borderColor: tc.border,
+    },
+    filterPillActive: {
+      backgroundColor: tc.primary,
+      borderColor: tc.primary,
+    },
+    filterText: {
+      fontSize: 12.5,
+      fontFamily: fontFamily.semibold,
+      color: tc.textSecondary,
+    },
+    filterTextActive: {
+      color: tc.onPrimary,
+      fontFamily: fontFamily.bold,
+    },
+    sheetCard: {
+      backgroundColor: tc.surface,
+      borderRadius: 24,
       padding: spacing.s4,
       borderWidth: 1,
       borderColor: tc.border,
-      gap: 4,
+      gap: spacing.s3,
     },
-    kartuJudul: { ...tipe.cardTitle, color: tc.textPrimary },
-    teks: { ...tipe.body, color: tc.textSecondary },
-    nominalTeks: {
-      ...tipe.body,
+    sheetHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sheetTitle: {
+      ...tipe.cardTitle,
+      fontSize: 16,
+      color: tc.textPrimary,
+    },
+    countBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: tc.surfaceMuted,
+    },
+    countBadgeText: {
+      fontSize: 12,
+      fontFamily: fontFamily.bold,
+      color: tc.textSecondary,
+    },
+    searchBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.s2,
+      backgroundColor: tc.surfaceMuted,
+      borderRadius: 14,
+      paddingHorizontal: 12,
+      height: 42,
+    },
+    searchInput: {
+      flex: 1,
+      fontSize: 13.5,
+      fontFamily: fontFamily.medium,
+      color: tc.textPrimary,
+      paddingVertical: 0,
+    },
+    emptyWrap: {
+      paddingVertical: spacing.s3,
+    },
+    listWrap: {
+      gap: 2,
+    },
+    invoiceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.s3,
+      paddingVertical: 12,
+    },
+    invoiceRowDivider: {
+      borderTopWidth: 1,
+      borderTopColor: tc.border,
+    },
+    rowIconWrap: {
+      width: 40,
+      height: 40,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    invoiceCenter: {
+      flex: 1,
+      gap: 2,
+    },
+    invoiceName: {
+      fontSize: 14,
       fontFamily: fontFamily.bold,
       color: tc.textPrimary,
     },
-    metaTeks: { ...tipe.micro, color: tc.textMuted },
+    invoiceCourse: {
+      fontSize: 12,
+      fontFamily: fontFamily.medium,
+      color: tc.textSecondary,
+    },
+    invoiceDate: {
+      fontSize: 11,
+      fontFamily: fontFamily.medium,
+      color: tc.textMuted,
+    },
+    invoiceRight: {
+      alignItems: 'flex-end',
+      gap: 5,
+    },
+    invoiceAmount: {
+      fontSize: 14,
+      fontFamily: fontFamily.bold,
+      color: tc.textPrimary,
+    },
+    pressed: {
+      opacity: 0.8,
+    },
   });
