@@ -742,15 +742,15 @@ export function useAslabStore() {
       jamSelesai: string;
       deskripsi?: string;
     }) => {
-      const ruang =
-        ruanganLabs.find((r) => r.id === input.ruanganLabId) ?? ruanganLabs[0];
+      const ruangPilihan = ruanganLabs.find((r) => r.id === input.ruanganLabId);
+      const ruang = ruangPilihan ?? ruanganLabs[0];
       const labNama = ruang?.nama ?? 'Lab B';
       const idPakai = input.id ?? `sesi-custom-${Date.now()}`;
       const existing = sesi.find((s) => s.id === idPakai);
       const kelasIdPakai = input.kelasId ?? existing?.kelasId;
       // labId = id ruangan fisik (labs/{labId}) untuk GPS presensi.
       const kelasSesi = kelasList.find((k) => k.id === kelasIdPakai);
-      const labId = kelasSesi?.ruanganLabId ?? ruang?.id ?? 'lab-b';
+      const labId = ruangPilihan?.id ?? kelasSesi?.ruanganLabId ?? ruang?.id ?? 'lab-b';
       const asistenPengampu =
         existing?.asistenId ??
         asprakKelas(kelasIdPakai ?? '')[0] ??
@@ -797,11 +797,11 @@ export function useAslabStore() {
       const hasil = existing
         ? await updateSession(idPakai, payload)
         : await createSession({
-            ...payload,
-            id: idPakai,
-            asistenId: asistenPengampu,
-            kapasitas: itemSesi.kapasitas,
-          });
+          ...payload,
+          id: idPakai,
+          asistenId: asistenPengampu,
+          kapasitas: itemSesi.kapasitas,
+        });
 
       if (!hasil.ok) {
         return { ...itemSesi, gagalSimpan: hasil.alasan as string | undefined };
