@@ -14,14 +14,29 @@ export function idPraktikanSesi(
   users: User[],
   keanggotaanLab: Keanggotaan[],
 ): string[] {
-  const dariLab = keanggotaanLab.filter(
-    (k) => k.labId === s.labId && k.peran === 'praktikan',
-  );
-  if (dariLab.length > 0) return dariLab.map((k) => k.uid);
-  // Fallback sementara: praktikan dengan kelas yang sama
-  return users
-    .filter((u) => u.peran === 'praktikan' && norm(u.kelas) === norm(s.kelas))
-    .map((u) => u.id);
+  const praktikan = keanggotaanLab.filter((k) => k.peran === 'praktikan');
+
+  // Skema baru: keanggotaan kelas dipetakan dengan labId = kelasId.
+  const dariKelasId = s.kelasId
+    ? praktikan.filter((k) => k.labId === s.kelasId)
+    : [];
+  if (dariKelasId.length > 0) return dariKelasId.map((k) => k.uid);
+
+  // Fallback: cocokkan nama kelas pada profil praktikan.
+  const namaKelas = norm(s.kelas);
+  const dariNamaKelas = namaKelas
+    ? users
+        .filter(
+          (u) => u.peran === 'praktikan' && norm(u.kelas) === namaKelas,
+        )
+        .map((u) => u.id)
+    : [];
+  if (dariNamaKelas.length > 0) return dariNamaKelas;
+
+  // Skema lama / data dummy: keanggotaan per lab.
+  return praktikan
+    .filter((k) => k.labId === s.labId)
+    .map((k) => k.uid);
 }
 
 export function hitungPresensiSesi(input: {
