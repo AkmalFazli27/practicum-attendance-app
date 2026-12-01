@@ -33,8 +33,10 @@ export type JenisNotifikasiRiwayat =
   | 'TAGIHAN_BARU'
   | 'PEMBAYARAN_BERHASIL'
   | 'PEMBAYARAN_GAGAL'
-  | 'AKSI_SESI';
-
+  | 'AKSI_SESI'
+  | 'DENDA_MASUK'
+  | 'UANG_MASUK';
+  
 export interface NotifikasiRiwayatItem {
   id: string;
   judul: string;
@@ -63,6 +65,8 @@ const JENIS_VALID: readonly JenisNotifikasiRiwayat[] = [
   'PEMBAYARAN_BERHASIL',
   'PEMBAYARAN_GAGAL',
   'AKSI_SESI',
+  'DENDA_MASUK',
+  'UANG_MASUK',
 ];
 
 const keyRiwayat = (uid: string) => `@tapin_notif_history_${uid}`;
@@ -80,7 +84,7 @@ function kabariRiwayatBerubah() {
   listenersRiwayat.forEach((cb) => {
     try {
       cb();
-    } catch {}
+    } catch { }
   });
 }
 
@@ -440,7 +444,7 @@ export function useNotifications(): void {
     handledResponseIdRef.current = null;
     warnedDeniedUidRef.current = null;
     if (Platform.OS !== 'web') {
-      void dismissAllNotificationsAsync().catch(() => {});
+      void dismissAllNotificationsAsync().catch(() => { });
     }
   }, [currentUser]);
 
@@ -572,7 +576,7 @@ export function useNotifications(): void {
           arahkanKeTujuan(lastResponse);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     const subReceived = addNotificationReceivedListener((notification) => {
       void simpanRiwayatNotifikasi(uid, ubahKeItemRiwayat(notification));
