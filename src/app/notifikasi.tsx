@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +13,8 @@ import { dismissAllNotificationsAsync } from 'expo-notifications';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AlertCircle,
+  ArrowDownLeft,
   Bell,
   BellOff,
   ChevronLeft,
@@ -20,9 +22,10 @@ import {
   Trash2,
 } from 'lucide-react-native';
 
-import { EmptyState, useToast } from '@/components/ui';
+import { EmptyState, ListSkeleton, useToast } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   bacaRiwayatNotifikasi,
   hapusRiwayatNotifikasi,
@@ -74,6 +77,16 @@ export default function NotifikasiScreen() {
 
   const memuat = Boolean(uid) && state.uid !== uid;
   const items = uid && state.uid === uid ? state.items : [];
+
+  const segarkanNotifikasi = useCallback(async () => {
+    if (!uid) return;
+    await sinkronkanNotifikasiTerkirim(uid);
+    await tandaiSemuaNotifikasiDibaca(uid);
+    const daftar = await bacaRiwayatNotifikasi(uid);
+    setState({ uid, items: daftar });
+  }, [uid]);
+
+  const { refreshing, onRefresh } = usePullToRefresh(segarkanNotifikasi);
 
   useEffect(() => {
     if (!uid) return;
@@ -194,11 +207,17 @@ export default function NotifikasiScreen() {
           items.length === 0 && styles.scrollEmpty,
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={themeColors.textPrimary}
+            colors={[themeColors.textPrimary]}
+          />
+        }
       >
         {memuat ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={themeColors.primary} />
-          </View>
+          <ListSkeleton count={4} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={
@@ -237,10 +256,29 @@ export default function NotifikasiScreen() {
                   <View
                     style={[
                       styles.notifIconTile,
-                      { backgroundColor: themeColors.primarySoft },
+                      {
+                        backgroundColor:
+                          item.jenis === 'UANG_MASUK'
+                            ? themeColors.pembayaranSuccessBg
+                            : item.jenis === 'DENDA_MASUK'
+                              ? themeColors.pembayaranFailedBg
+                              : themeColors.primarySoft,
+                      },
                     ]}
                   >
-                    <Bell size={18} color={themeColors.textPrimary} />
+                    {item.jenis === 'UANG_MASUK' ? (
+                      <ArrowDownLeft
+                        size={18}
+                        color={themeColors.pembayaranSuccessFg}
+                      />
+                    ) : item.jenis === 'DENDA_MASUK' ? (
+                      <AlertCircle
+                        size={18}
+                        color={themeColors.pembayaranFailedFg}
+                      />
+                    ) : (
+                      <Bell size={18} color={themeColors.textPrimary} />
+                    )}
                   </View>
 
                   <View style={styles.notifCopy}>

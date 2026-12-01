@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   ArrowRight,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react-native';
 
 import {
+  DashboardSkeleton,
   EmptyState,
   SectionHeading,
   SessionCard,
@@ -18,6 +19,7 @@ import {
 } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   colors,
   fontFamily,
@@ -49,8 +51,13 @@ export function BerandaPraktikan() {
     retrySync,
   } = useJadwalPraktikan();
   const { jumlahAktif, totalTertunggak } = useTagihanPraktikan();
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
 
   if (!currentUser) return null;
+
+  if (loading && daftarKelas.length === 0) {
+    return <DashboardSkeleton />;
+  }
 
   const sesiBerjalan = sesiAktif.find((s) => getStatusEfektif(s) === 'DIBUKA');
   const sudahHadirAktif = sesiBerjalan ? hadirMap.has(sesiBerjalan.id) : false;
@@ -77,6 +84,14 @@ export function BerandaPraktikan() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={themeColors.textPrimary}
+            colors={[themeColors.textPrimary]}
+          />
+        }
       >
         {/* 1. Sapaan */}
         <View style={styles.welcome}>

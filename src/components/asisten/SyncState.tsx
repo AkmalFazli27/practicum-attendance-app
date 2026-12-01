@@ -1,18 +1,20 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Tombol } from '@/components/ui';
+import { ListSkeleton, Tombol } from '@/components/ui';
 import { useSession } from '@/context/SessionContext';
 import { colors, fontFamily, radius, spacing, type } from '@/theme/tokens';
 
 export function LoadingBlock({ pesan }: { pesan?: string }) {
-  const { t } = useTranslation();
   return (
-    <View style={styles.center} accessibilityRole="progressbar">
-      <ActivityIndicator size="small" color={colors.graphite} />
-      <Text style={styles.centerText}>{pesan ?? t('asprak.syncLoading')}</Text>
+    <View
+      style={styles.skeletonWrap}
+      accessibilityRole="progressbar"
+      accessibilityLabel={pesan}
+    >
+      <ListSkeleton count={3} />
     </View>
   );
 }
@@ -89,14 +91,8 @@ export function SinkronGuard({
 }
 
 const styles = StyleSheet.create({
-  center: {
-    paddingVertical: spacing.s8,
-    alignItems: 'center',
-    gap: spacing.s3,
-  },
-  centerText: {
-    ...type.caption,
-    color: colors.textMuted,
+  skeletonWrap: {
+    paddingVertical: spacing.s2,
   },
   errorCard: {
     alignItems: 'center',

@@ -17,3 +17,4 @@ export * from './StatusIzinPerangkat';
 export * from './StatusPembayaranBadge';
 export * from './TagihanCard';
 export * from './FilterRentang';
+export * from './Skeleton';

@@ -152,9 +152,9 @@ async function terapkanStatus(orderId, info) {
       perubahan.uid,
       sukses ? 'Pembayaran berhasil' : 'Pembayaran gagal',
       sukses ? 'Pembayaran dendamu sudah diterima.' : 'Pembayaran dendamu gagal. Coba bayar ulang.',
-      { jenis: sukses ? 'PEMBAYARAN_BERHASIL' : 'PEMBAYARAN_GAGAL', tagihanId: perubahan.tagihanId },
-      if (sukses) await beritahuAslab(perubahan.tagihan, 'UANG_MASUK');
+      { jenis: sukses ? 'PEMBAYARAN_BERHASIL' : 'PEMBAYARAN_GAGAL', tagihanId: perubahan.tagihanId, orderId },
     );
+    if (sukses) await beritahuAslab(perubahan.tagihan, 'UANG_MASUK');
   }
 }
 

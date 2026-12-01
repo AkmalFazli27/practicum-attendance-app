@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,6 +24,7 @@ import { EmptyState } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import type { Pembayaran } from '@/data/dummy';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   fontFamily,
   layout,
@@ -72,7 +74,8 @@ export default function LogTransaksiScreen() {
   const isEn = language === 'en';
   const tx = (id: string, en: string) => (isEn ? en : id);
 
-  const { currentUser, pembayaran, users } = useSession();
+  const { currentUser, pembayaran, users, retrySync } = useSession();
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
   const [filterStatus, setFilterStatus] = useState<FilterStatusLog>('ALL');
   const [query, setQuery] = useState('');
 
@@ -167,6 +170,14 @@ export default function LogTransaksiScreen() {
           { paddingBottom: Math.max(insets.bottom + 24, 32) },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={tc.textPrimary}
+            colors={[tc.textPrimary]}
+          />
+        }
       >
         {/* Filter Pill Strip (Lime aktif ala fintech modern) */}
         <ScrollView

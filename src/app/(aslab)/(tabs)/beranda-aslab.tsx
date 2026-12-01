@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { Building2 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import {
+  DashboardSkeleton,
   EmptyState,
   FilterRentang,
   SectionHeading,
@@ -18,6 +19,7 @@ import { useAslabStore } from '@/components/aslab/lab/aslabStore';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import type { Sesi } from '@/data/dummy';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   fontFamily,
   layout,
@@ -86,6 +88,7 @@ export default function BerandaAslabScreen() {
   const { ruanganLabs, kelasList, sesiAll, keanggotaanAll } = useAslabStore();
 
   const [rentang, setRentang] = useState<RentangDashboard>('hari');
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
   const s = useMemo(() => makeStyles(tc), [tc]);
 
   // Gabungkan ruangan fisik agar kartu operasional selalu konsisten
@@ -166,11 +169,7 @@ export default function BerandaAslabScreen() {
   }
 
   if (loading) {
-    return (
-      <View style={s.tengah}>
-        <ActivityIndicator color={tc.textMuted} />
-      </View>
-    );
+    return <DashboardSkeleton />;
   }
 
   if (error) {
@@ -207,6 +206,14 @@ export default function BerandaAslabScreen() {
       <ScrollView
         contentContainerStyle={s.isi}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={tc.textPrimary}
+            colors={[tc.textPrimary]}
+          />
+        }
       >
         {/* Sapaan Clean */}
         <View style={s.titleWrap}>

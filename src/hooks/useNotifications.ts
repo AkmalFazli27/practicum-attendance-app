@@ -36,7 +36,7 @@ export type JenisNotifikasiRiwayat =
   | 'AKSI_SESI'
   | 'DENDA_MASUK'
   | 'UANG_MASUK';
-  
+
 export interface NotifikasiRiwayatItem {
   id: string;
   judul: string;
@@ -55,6 +55,8 @@ export type TujuanNotifikasi =
   | { pathname: '/(praktikan)/sesi/[id]'; params: { id: string } }
   | { pathname: '/(asisten)/sesi/[id]'; params: { id: string } }
   | { pathname: '/(aslab)/(tabs)/beranda-aslab'; params?: undefined }
+  | { pathname: '/(aslab)/(tabs)/denda'; params?: undefined }
+  | { pathname: '/(aslab)/log-transaksi'; params?: undefined }
   | null;
 
 const JENIS_VALID: readonly JenisNotifikasiRiwayat[] = [
@@ -70,6 +72,8 @@ const JENIS_VALID: readonly JenisNotifikasiRiwayat[] = [
 ];
 
 const keyRiwayat = (uid: string) => `@tapin_notif_history_${uid}`;
+const keyAslabSeen = (uid: string) => `@tapin_aslab_notif_seen_${uid}`;
+const formatRupiah = (n: number) => `Rp${n.toLocaleString('id-ID')}`;
 
 const listenersRiwayat = new Set<() => void>();
 
@@ -133,9 +137,17 @@ function ekstrakSesiId(
 }
 
 export function tujuanNotifikasi(
-  item: Pick<NotifikasiRiwayatItem, 'tagihanId' | 'orderId' | 'sesiId'>,
+  item: Pick<NotifikasiRiwayatItem, 'jenis' | 'tagihanId' | 'orderId' | 'sesiId'>,
   peran: Peran,
 ): TujuanNotifikasi {
+  if (peran === 'aslab') {
+    if (item.jenis === 'UANG_MASUK' || item.orderId) {
+      return { pathname: '/(aslab)/log-transaksi' };
+    }
+    if (item.jenis === 'DENDA_MASUK' || item.tagihanId) {
+      return { pathname: '/(aslab)/(tabs)/denda' };
+    }
+  }
   if (item.tagihanId && peran === 'praktikan') {
     return {
       pathname: '/(praktikan)/tagihan/[id]',
@@ -430,12 +442,15 @@ try {
  */
 export function useNotifications(): void {
   const router = useRouter();
-  const { currentUser, savePushToken } = useSession();
+  const { currentUser, savePushToken, tagihan, pembayaran, users, sesi } =
+    useSession();
   const { showToast } = useToast();
 
   const lastRegisteredKeyRef = useRef<string | null>(null);
   const warnedDeniedUidRef = useRef<string | null>(null);
   const handledResponseIdRef = useRef<string | null>(null);
+  const aslabSeenReadyUidRef = useRef<string | null>(null);
+  const aslabSeenIdsRef = useRef<Set<string>>(new Set());
 
   // Isolasi antar akun: bersihkan ref & tray saat logout tanpa menghapus riwayat akun lama.
   useEffect(() => {
@@ -596,4 +611,126 @@ export function useNotifications(): void {
       subTap.remove();
     };
   }, [currentUser, router]);
+
+  // 3. Notifikasi real-time khusus Aslab: denda baru (praktikan terlambat) & uang masuk (pembayaran lunas)
+  useEffect(() => {
+    if (!currentUser || currentUser.peran !== 'aslab') {
+      aslabSeenReadyUidRef.current = null;
+      aslabSeenIdsRef.current = new Set();
+      return;
+    }
+
+    const uid = currentUser.id;
+    let cancelled = false;
+
+    const prosesEventAslab = async () => {
+      const isInit = aslabSeenReadyUidRef.current !== uid;
+      if (isInit) {
+        try {
+          const raw = await AsyncStorage.getItem(keyAslabSeen(uid));
+          const parsed = raw ? JSON.parse(raw) : null;
+          aslabSeenIdsRef.current = new Set(
+            Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [],
+          );
+        } catch {
+          aslabSeenIdsRef.current = new Set();
+        }
+        aslabSeenReadyUidRef.current = uid;
+      }
+
+      if (cancelled) return;
+
+      const userMap = new Map(users.map((u) => [u.id, u.nama]));
+      const sesiMap = new Map(sesi.map((s) => [s.id, s]));
+      const tagihanMap = new Map(tagihan.map((t) => [t.id, t]));
+      const seen = aslabSeenIdsRef.current;
+      let adaPerubahanSeen = false;
+
+      // a. Praktikan terkena denda baru
+      for (const tg of tagihan) {
+        const key = `aslab-denda-${tg.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        adaPerubahanSeen = true;
+
+        const namaPraktikan = userMap.get(tg.praktikanId) ?? 'Praktikan';
+        const s = sesiMap.get(tg.sesiId);
+        const labelKelas = s
+          ? [s.namaPraktikum, s.kelas].filter(Boolean).join(' ')
+          : '';
+        const judul = `Denda ${namaPraktikan}`;
+        const pesan = labelKelas
+          ? `${namaPraktikan} ${labelKelas} terlambat ${tg.menitTerlambat} menit · ${formatRupiah(tg.nominal)}`
+          : `${namaPraktikan} terlambat ${tg.menitTerlambat} menit · ${formatRupiah(tg.nominal)}`;
+
+        await simpanRiwayatNotifikasi(uid, {
+          id: key,
+          judul,
+          pesan,
+          waktu: tg.dibuatPada || new Date().toISOString(),
+          jenis: 'DENDA_MASUK',
+          sesiId: tg.sesiId,
+          tagihanId: tg.id,
+          dibaca: false,
+        });
+
+        if (!isInit) {
+          showToast(`${judul} · ${pesan}`);
+        }
+      }
+
+      // b. Uang masuk (pembayaran denda berhasil)
+      for (const p of pembayaran) {
+        if (p.status !== 'success') continue;
+        const key = `aslab-bayar-${p.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        adaPerubahanSeen = true;
+
+        const namaPraktikan = userMap.get(p.praktikanId) ?? 'Praktikan';
+        const tg = tagihanMap.get(p.tagihanId);
+        const s = tg ? sesiMap.get(tg.sesiId) : undefined;
+        const labelKelas = s
+          ? [s.namaPraktikum, s.kelas].filter(Boolean).join(' ')
+          : '';
+        const metode = p.metode ?? 'Midtrans';
+        const judul = `Uang Masuk ${formatRupiah(p.nominal)}`;
+        const pesan = labelKelas
+          ? `${namaPraktikan} (${labelKelas}) melunasi denda via ${metode}.`
+          : `${namaPraktikan} melunasi denda via ${metode}.`;
+
+        await simpanRiwayatNotifikasi(uid, {
+          id: key,
+          judul,
+          pesan,
+          waktu: p.diperbaruiPada || p.dibuatPada || new Date().toISOString(),
+          jenis: 'UANG_MASUK',
+          tagihanId: p.tagihanId,
+          orderId: p.id,
+          dibaca: false,
+        });
+
+        if (!isInit) {
+          showToast(`${judul} · ${namaPraktikan}`);
+        }
+      }
+
+      if (adaPerubahanSeen && !cancelled) {
+        try {
+          await AsyncStorage.setItem(
+            keyAslabSeen(uid),
+            JSON.stringify(Array.from(seen).slice(-200)),
+          );
+        } catch {
+          // Abaikan kegagalan storage lokal
+        }
+      }
+    };
+
+    void prosesEventAslab();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, tagihan, pembayaran, users, sesi, showToast]);
 }

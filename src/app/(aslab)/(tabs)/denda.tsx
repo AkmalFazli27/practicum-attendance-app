@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,6 +22,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import {
+  DendaSkeleton,
   EmptyState,
   FilterRentang,
   StatusPembayaranBadge,
@@ -32,6 +33,7 @@ import { useAslabStore } from '@/components/aslab/lab/aslabStore';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import type { Tagihan } from '@/data/dummy';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   fontFamily,
   layout,
@@ -73,6 +75,7 @@ export default function DendaAslabScreen() {
   const [rentang, setRentang] = useState<RentangDashboard>('bulan');
   const [filterStatus, setFilterStatus] = useState<FilterStatusTagihan>('ALL');
   const [query, setQuery] = useState('');
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
   const s = useMemo(() => makeStyles(tc), [tc]);
 
   const data = useMemo(
@@ -107,11 +110,7 @@ export default function DendaAslabScreen() {
   }
 
   if (loading) {
-    return (
-      <View style={s.tengah}>
-        <ActivityIndicator color={tc.textMuted} />
-      </View>
-    );
+    return <DendaSkeleton />;
   }
 
   if (error) {
@@ -177,6 +176,14 @@ export default function DendaAslabScreen() {
       <ScrollView
         contentContainerStyle={s.isi}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={tc.textPrimary}
+            colors={[tc.textPrimary]}
+          />
+        }
       >
         <View style={s.headerBlock}>
           <Text style={s.judul}>{t('aslab.finesTitle')}</Text>

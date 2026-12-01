@@ -23,12 +23,19 @@ export type JenisNotifikasi =
   | 'KEPUTUSAN_IZIN'
   | 'TAGIHAN_BARU'
   | 'PEMBAYARAN_BERHASIL'
-  | 'PEMBAYARAN_GAGAL';
+  | 'PEMBAYARAN_GAGAL'
+  | 'DENDA_MASUK'
+  | 'UANG_MASUK';
 
 type Pesan = {
   title: string;
   body: string;
-  data: { jenis: JenisNotifikasi; sesiId?: string; tagihanId?: string };
+  data: {
+    jenis: JenisNotifikasi;
+    sesiId?: string;
+    tagihanId?: string;
+    orderId?: string;
+  };
 };
 
 const rupiah = (n: number) => `Rp${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
@@ -67,6 +74,16 @@ async function tokenAsprakSesi(asprakIds?: string[]): Promise<string[]> {
   if (!asprakIds || asprakIds.length === 0) return [];
   const hasil = await Promise.all(asprakIds.map((uid) => tokenPengguna(uid)));
   return Array.from(new Set(hasil.flat()));
+}
+
+async function tokenSemuaAslab(): Promise<string[]> {
+  const snap = await getDocs(
+    query(collection(db, 'users'), where('peran', '==', 'aslab')),
+  );
+  const tokens = snap.docs
+    .map((d) => d.data().pushToken)
+    .filter(tokenValid);
+  return Array.from(new Set(tokens));
 }
 
 async function kirimBatch(tokens: string[], pesan: Pesan): Promise<boolean> {
@@ -205,6 +222,28 @@ export async function notifyPembayaranGagal(p: Pembayaran): Promise<boolean> {
       title: 'Pembayaran gagal',
       body: 'Pembayaran dendamu gagal. Coba bayar ulang.',
       data: { jenis: 'PEMBAYARAN_GAGAL', tagihanId: p.tagihanId },
+    });
+  } catch {
+    return false;
+  }
+}
+
+export async function notifyAslabTagihanBaru(
+  tagihan: Tagihan,
+  info: { namaPraktikan: string; namaKelas?: string },
+): Promise<boolean> {
+  if (!isFirebaseConfigured) return true;
+  try {
+    const tokens = await tokenSemuaAslab();
+    const labelKelas = info.namaKelas?.trim() ? ` ${info.namaKelas.trim()}` : '';
+    return await kirim(tokens, {
+      title: `Denda ${info.namaPraktikan}`,
+      body: `${info.namaPraktikan}${labelKelas} terlambat ${tagihan.menitTerlambat} menit · ${rupiah(tagihan.nominal)}.`,
+      data: {
+        jenis: 'DENDA_MASUK',
+        sesiId: tagihan.sesiId,
+        tagihanId: tagihan.id,
+      },
     });
   } catch {
     return false;
