@@ -47,6 +47,53 @@ async function kirimPush(uid, title, body, data) {
   }
 }
 
+const rupiah = (n) => `Rp${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+
+// Penerima: Aslab pemilik kelas; bila tidak tercatat, semua akun aslab.
+async function penerimaAslab(kelasId) {
+  if (kelasId) {
+    const kelas = await db.doc(`kelasPraktikum/${kelasId}`).get();
+    const pembuat = kelas.get('createdBy');
+    if (typeof pembuat === 'string' && pembuat) return [pembuat];
+  }
+  const semua = await db.collection('users').where('peran', '==', 'aslab').get();
+  return semua.docs.map((d) => d.id);
+}
+
+async function ringkasTagihan(t) {
+  const [sesiDoc, userDoc] = await Promise.all([
+    db.doc(`sesi/${t.sesiId}`).get(),
+    db.doc(`users/${t.praktikanId}`).get(),
+  ]);
+  const praktikum = sesiDoc.get('namaPraktikum') || 'praktikum';
+  const kelas = sesiDoc.get('kelas') || '';
+  return {
+    nama: userDoc.get('nama') || 'Praktikan',
+    label: kelas ? `${praktikum} (${kelas})` : praktikum,
+  };
+}
+
+// jenis: 'DENDA_MASUK' | 'UANG_MASUK'. Tidak pernah melempar error.
+async function beritahuAslab(tagihan, jenis) {
+  try {
+    const [penerima, ringkas] = await Promise.all([
+      penerimaAslab(tagihan.kelasId),
+      ringkasTagihan(tagihan),
+    ]);
+    const nominal = rupiah(tagihan.nominal);
+    const denda = jenis === 'DENDA_MASUK';
+    const title = denda ? 'Denda baru masuk' : 'Pembayaran denda diterima';
+    const body = denda
+      ? `${ringkas.nama} terlambat ${tagihan.menitTerlambat} menit di ${ringkas.label}. Denda ${nominal}.`
+      : `${ringkas.nama} membayar denda ${nominal} untuk ${ringkas.label}.`;
+    await Promise.all(
+      penerima.map((uid) => kirimPush(uid, title, body, { jenis, sesiId: tagihan.sesiId })),
+    );
+  } catch (e) {
+    console.error('Notif aslab gagal:', e.message);
+  }
+}
+
 function petakanStatus({ transaction_status: s, fraud_status: f }) {
   if (s === 'settlement' || s === 'capture') {
     if (!f || f === 'accept') return 'success';
@@ -96,7 +143,7 @@ async function terapkanStatus(orderId, info) {
         tx.update(refTagihan, { status: 'FAILED' });
       }
     }
-    return { status: baru, uid: bayar.praktikanId, tagihanId: bayar.tagihanId };
+    return { status: baru, uid: bayar.praktikanId, tagihanId: bayar.tagihanId, tagihan };
   });
 
   if (perubahan && perubahan.status !== 'pending') {
@@ -106,6 +153,7 @@ async function terapkanStatus(orderId, info) {
       sukses ? 'Pembayaran berhasil' : 'Pembayaran gagal',
       sukses ? 'Pembayaran dendamu sudah diterima.' : 'Pembayaran dendamu gagal. Coba bayar ulang.',
       { jenis: sukses ? 'PEMBAYARAN_BERHASIL' : 'PEMBAYARAN_GAGAL', tagihanId: perubahan.tagihanId },
+      if (sukses) await beritahuAslab(perubahan.tagihan, 'UANG_MASUK');
     );
   }
 }
@@ -184,6 +232,29 @@ app.post('/pembayaran/buat', wajibLogin, async (req, res) => {
     res.json({ ok: true, redirectUrl: snap.redirect_url, orderId });
   } catch (e) {
     console.error('buat:', e.message);
+    galat(res, 500, 'SERVER_ERROR');
+  }
+});
+
+app.post('/notifikasi/denda-baru', wajibLogin, async (req, res) => {
+  const { tagihanId } = req.body || {};
+  if (typeof tagihanId !== 'string' || !tagihanId || tagihanId.includes('/')) {
+    return galat(res, 400, 'TAGIHAN_TIDAK_DITEMUKAN');
+  }
+  try {
+    const ref = db.doc(`tagihan/${tagihanId}`);
+    // Penanda notifAslab mencegah notif ganda bila endpoint dipanggil berulang.
+    const t = await db.runTransaction(async (tx) => {
+      const data = (await tx.get(ref)).data();
+      if (!data || data.praktikanId !== req.uid) return null;
+      if (data.status !== 'UNPAID' || data.notifAslab) return null;
+      tx.update(ref, { notifAslab: true });
+      return data;
+    });
+    if (t) await beritahuAslab(t, 'DENDA_MASUK');
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('notif denda:', e.message);
     galat(res, 500, 'SERVER_ERROR');
   }
 });
