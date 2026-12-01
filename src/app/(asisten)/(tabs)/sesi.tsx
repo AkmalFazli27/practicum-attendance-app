@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -10,16 +10,18 @@ import { useStatusSesi } from '@/components/asisten/useStatusSesi';
 import { EmptyState, SessionCard, Tombol } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { colors, layout, spacing, type } from '@/theme/tokens';
 
 export default function SesiAsistenScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { currentUser, getKehadiranSesi, getIzinSesi } = useSession();
+  const { currentUser, getKehadiranSesi, getIzinSesi, retrySync } = useSession();
   const { sesiSaya } = useSesiAsprak();
   const { themeColors } = usePreferences();
   const { mulai, sheet } = useAksiSesi();
   const { statusEfektif, aksiUtama } = useStatusSesi();
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
 
   if (!currentUser) return null;
 
@@ -31,6 +33,14 @@ export default function SesiAsistenScreen() {
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={themeColors.textPrimary}
+            colors={[themeColors.textPrimary]}
+          />
+        }
       >
         <View style={styles.pageTitle}>
           <Text style={[styles.kicker, { color: themeColors.textMuted }]}>

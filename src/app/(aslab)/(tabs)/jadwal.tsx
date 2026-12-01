@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,6 +40,7 @@ import { PickerTanggal } from '@/components/asisten/PickerTanggal';
 import { useToast } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   darkColors,
   fontFamily,
@@ -271,7 +273,8 @@ export default function JadwalAslabScreen() {
   const tx = (id: string, en: string) => (isEn ? en : id);
   const isDark = tc.background === darkColors.background;
 
-  const { currentUser, users } = useSession();
+  const { currentUser, users, retrySync } = useSession();
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
   const {
     ruanganLabs,
     kelasList,
@@ -727,6 +730,14 @@ export default function JadwalAslabScreen() {
       {mode !== 'bulanan' ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={tc.textPrimary}
+              colors={[tc.textPrimary]}
+            />
+          }
           contentContainerStyle={{
             paddingBottom: layout.tabContentBottomPadding,
           }}
@@ -934,6 +945,14 @@ export default function JadwalAslabScreen() {
         /* MODE BULANAN */
         <ScrollView
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={tc.textPrimary}
+              colors={[tc.textPrimary]}
+            />
+          }
           contentContainerStyle={[
             s.monthWrap,
             { paddingBottom: layout.tabContentBottomPadding },

@@ -18,6 +18,7 @@ const API_URL = 'https://api.sandbox.midtrans.com/v2';
 const AUTH = 'Basic ' + Buffer.from(`${MIDTRANS_SERVER_KEY}:`).toString('base64');
 const SATU_HARI = 24 * 60 * 60 * 1000;
 const sekarang = () => new Date().toISOString();
+const rupiah = (n) => `Rp${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 
 const galat = (res, kode, alasan) => res.status(kode).json({ ok: false, alasan });
 
@@ -96,7 +97,14 @@ async function terapkanStatus(orderId, info) {
         tx.update(refTagihan, { status: 'FAILED' });
       }
     }
-    return { status: baru, uid: bayar.praktikanId, tagihanId: bayar.tagihanId };
+    return {
+      status: baru,
+      uid: bayar.praktikanId,
+      tagihanId: bayar.tagihanId,
+      sesiId: tagihan.sesiId,
+      nominal: bayar.nominal,
+      metode: info.payment_type || bayar.metode || 'Midtrans',
+    };
   });
 
   if (perubahan && perubahan.status !== 'pending') {
@@ -105,8 +113,36 @@ async function terapkanStatus(orderId, info) {
       perubahan.uid,
       sukses ? 'Pembayaran berhasil' : 'Pembayaran gagal',
       sukses ? 'Pembayaran dendamu sudah diterima.' : 'Pembayaran dendamu gagal. Coba bayar ulang.',
-      { jenis: sukses ? 'PEMBAYARAN_BERHASIL' : 'PEMBAYARAN_GAGAL', tagihanId: perubahan.tagihanId },
+      { jenis: sukses ? 'PEMBAYARAN_BERHASIL' : 'PEMBAYARAN_GAGAL', tagihanId: perubahan.tagihanId, orderId },
     );
+
+    // Kirim notifikasi uang masuk ke seluruh Aslab saat pembayaran berhasil.
+    if (sukses) {
+      try {
+        const [userSnap, sesiSnap, aslabSnap] = await Promise.all([
+          db.doc(`users/${perubahan.uid}`).get(),
+          perubahan.sesiId ? db.doc(`sesi/${perubahan.sesiId}`).get() : Promise.resolve(null),
+          db.collection('users').where('peran', '==', 'aslab').get(),
+        ]);
+        const namaPraktikan = userSnap.exists ? (userSnap.get('nama') || 'Praktikan') : 'Praktikan';
+        const namaPraktikum = sesiSnap?.exists ? (sesiSnap.get('namaPraktikum') || '') : '';
+        const kelas = sesiSnap?.exists ? (sesiSnap.get('kelas') || '') : '';
+        const labelKelas = [namaPraktikum, kelas].filter(Boolean).join(' ');
+        const infoKelas = labelKelas ? ` (${labelKelas})` : '';
+        await Promise.all(
+          aslabSnap.docs.map((d) =>
+            kirimPush(
+              d.id,
+              `Uang Masuk ${rupiah(perubahan.nominal)}`,
+              `${namaPraktikan}${infoKelas} melunasi denda via ${perubahan.metode}.`,
+              { jenis: 'UANG_MASUK_ASLAB', tagihanId: perubahan.tagihanId, orderId },
+            ),
+          ),
+        );
+      } catch (e) {
+        console.error('Push aslab gagal:', e.message);
+      }
+    }
   }
 }
 
