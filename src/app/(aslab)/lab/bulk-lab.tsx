@@ -1,10 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
@@ -17,23 +18,29 @@ import {
 } from 'lucide-react-native';
 
 import {
+  DropdownSelect,
+  type DropdownOption,
+} from '@/components/aslab/lab/AslabUi';
+import {
   ImportReviewList,
   type FieldDefinisiReview,
   type ItemReviewTampil,
 } from '@/components/aslab/lab/ImportReviewList';
+import {
+  DAFTAR_HARI_EN,
+  DAFTAR_HARI_ID,
+  useAslabStore,
+  type IndeksHari,
+  type RuangLabFisik,
+} from '@/components/aslab/lab/aslabStore';
 import {
   HEADER_CSV,
   pilihDanBacaCsv,
   unduhTemplateCsv,
 } from '@/components/aslab/lab/csvLab';
 import { useLabI18n } from '@/components/aslab/lab/i18nLab';
-import {
-  DEFAULT_DENDA_NOMINAL,
-  DEFAULT_GRACE_MENIT,
-  evaluasiBarisLab,
-  type BarisReviewLab,
-} from '@/components/aslab/lab/validasiManajemenLab';
-import { FilterChip, Tombol, useToast } from '@/components/ui';
+import type { StatusBarisReview } from '@/components/aslab/lab/validasiManajemenLab';
+import { Tombol, useToast } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import type { HasilBulk } from '@/data/dummy';
@@ -45,129 +52,262 @@ import {
   type,
   type ThemeColors,
 } from '@/theme/tokens';
+import { dalamJamOperasional } from '@/utils/statusSesi';
 
-type KeyFieldLab =
-  | 'nama'
-  | 'alamat'
-  | 'lat'
-  | 'lng'
-  | 'radius'
-  | 'graceMenit'
-  | 'dendaNominal';
+type KeyFieldKelas =
+  | 'kode_kelas'
+  | 'ruangan_lab'
+  | 'hari'
+  | 'jam_mulai'
+  | 'jam_selesai'
+  | 'tanggal_mulai';
+
+interface BarisReviewKelasCsv {
+  id: string;
+  nomorBaris: number;
+  diterima: boolean;
+  kode_kelas: string;
+  ruangan_lab: string;
+  hari: string;
+  jam_mulai: string;
+  jam_selesai: string;
+  tanggal_mulai: string;
+}
+
+const RE_JAM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const RE_YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseHariCsv(teks: string): IndeksHari | null {
+  const k = teks.trim().toLowerCase();
+  if (!k) return null;
+  if (k === '0' || k === 'minggu' || k === 'sunday' || k === 'min' || k === 'sun') return 0;
+  if (k === '1' || k === 'senin' || k === 'monday' || k === 'sen' || k === 'mon') return 1;
+  if (k === '2' || k === 'selasa' || k === 'tuesday' || k === 'sel' || k === 'tue') return 2;
+  if (k === '3' || k === 'rabu' || k === 'wednesday' || k === 'rab' || k === 'wed') return 3;
+  if (k === '4' || k === 'kamis' || k === 'thursday' || k === 'kam' || k === 'thu') return 4;
+  if (k === '5' || k === 'jumat' || k === "jum'at" || k === 'friday' || k === 'jum' || k === 'fri') return 5;
+  if (k === '6' || k === 'sabtu' || k === 'saturday' || k === 'sab' || k === 'sat') return 6;
+  return null;
+}
+
+function cocokkanRuang(
+  teks: string,
+  ruanganLabs: RuangLabFisik[],
+): RuangLabFisik | undefined {
+  const k = teks.trim().toLowerCase();
+  if (!k) return undefined;
+  return ruanganLabs.find(
+    (r) => r.nama.trim().toLowerCase() === k || r.id.trim().toLowerCase() === k,
+  );
+}
 
 /**
- * Layar Bulk Insert Laboratorium berdasarkan satu mata kuliah (FR-28, FR-31).
+ * Layar Impor Kelas CSV (FR-28, FR-31).
+ * Judul tunggal bersih: "Impor Kelas CSV", pemilihan Mata Kuliah memakai DropdownSelect.
  */
 export default function BulkLabScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const { themeColors } = usePreferences();
+  const { themeColors, language } = usePreferences();
+  const isEn = language === 'en';
+  const tx = (id: string, en: string) => (isEn ? en : id);
   const { t } = useLabI18n();
   const styles = useMemo(() => buatGaya(themeColors), [themeColors]);
 
-  const { currentUser, labs, createLabsBulk } = useSession();
+  const { currentUser } = useSession();
+  const { mataKuliahList, ruanganLabs, kelasList, buatKelasBaru } =
+    useAslabStore();
 
-  const daftarMkAda = useMemo(
+  const mkOptions = useMemo<DropdownOption[]>(
     () =>
-      Array.from(
-        new Set(
-          labs
-            .map((l) => (l.mataKuliah ?? '').trim())
-            .filter((mk) => mk.length > 0),
-        ),
-      ).sort((a, b) => a.localeCompare(b)),
-    [labs],
+      mataKuliahList.map((m) => ({
+        label: m.nama,
+        value: m.nama,
+        subtitle: `${m.jumlahPertemuan} ${isEn ? 'meetings' : 'pertemuan'} · Grace ${m.graceMenit}m`,
+      })),
+    [mataKuliahList, isEn],
   );
 
-  const [mataKuliah, setMataKuliah] = useState<string>(daftarMkAda[0] ?? '');
+  const [mataKuliah, setMataKuliah] = useState<string>(
+    mataKuliahList[0]?.nama ?? '',
+  );
   const [namaFile, setNamaFile] = useState<string | null>(null);
-  const [barisCsv, setBarisCsv] = useState<BarisReviewLab[]>([]);
+  const [barisCsv, setBarisCsv] = useState<BarisReviewKelasCsv[]>([]);
   const [errorCsv, setErrorCsv] = useState<string | null>(null);
   const [menyimpan, setMenyimpan] = useState(false);
   const [hasilSimpan, setHasilSimpan] = useState<HasilBulk | null>(null);
 
-  const fields = useMemo<FieldDefinisiReview<KeyFieldLab>[]>(
+  useEffect(() => {
+    if (!mataKuliah && mataKuliahList.length > 0) {
+      setMataKuliah(mataKuliahList[0].nama);
+    }
+  }, [mataKuliah, mataKuliahList]);
+
+  const fields = useMemo<FieldDefinisiReview<KeyFieldKelas>[]>(
     () => [
-      { key: 'nama', label: t('fieldNamaLab'), placeholder: 'Lab A' },
-      { key: 'alamat', label: t('fieldAlamat'), placeholder: 'Gedung E' },
       {
-        key: 'lat',
-        label: 'Latitude',
-        placeholder: '-7.0490375',
-        keyboardType: 'numeric',
+        key: 'kode_kelas',
+        label: tx('Kode Kelas', 'Class Code'),
+        placeholder: 'B1',
       },
       {
-        key: 'lng',
-        label: 'Longitude',
-        placeholder: '110.441484',
-        keyboardType: 'numeric',
+        key: 'ruangan_lab',
+        label: tx('Ruangan Lab', 'Lab Room'),
+        placeholder: 'Lab B',
       },
       {
-        key: 'radius',
-        label: 'Radius (m)',
-        placeholder: '100',
-        keyboardType: 'numeric',
+        key: 'hari',
+        label: tx('Hari Rutin', 'Weekday'),
+        placeholder: 'Jumat',
       },
       {
-        key: 'graceMenit',
-        label: t('fieldGrace'),
-        placeholder: '15',
-        keyboardType: 'numeric',
+        key: 'jam_mulai',
+        label: tx('Jam Mulai (HH:mm)', 'Start Time (HH:mm)'),
+        placeholder: '09:40',
       },
       {
-        key: 'dendaNominal',
-        label: t('fieldDenda'),
-        placeholder: '5000',
-        keyboardType: 'numeric',
+        key: 'jam_selesai',
+        label: tx('Jam Selesai (HH:mm)', 'End Time (HH:mm)'),
+        placeholder: '11:40',
+      },
+      {
+        key: 'tanggal_mulai',
+        label: tx('Tanggal Mulai (YYYY-MM-DD)', 'Start Date (YYYY-MM-DD)'),
+        placeholder: '2026-12-04',
       },
     ],
-    [t],
+    [isEn],
   );
 
-  const itemsReview = useMemo<ItemReviewTampil<KeyFieldLab>[]>(() => {
-    return barisCsv.map((b) => {
-      const ev = evaluasiBarisLab(
-        b,
-        barisCsv,
-        mataKuliah,
-        labs,
-        currentUser?.id,
-      );
-      const pesanMasalah =
-        ev.status === 'invalid' && ev.alasan.length > 0
-          ? ev.alasan.map((kode) => t(kode)).join(' · ')
-          : ev.status === 'duplikat'
-            ? t('sumDuplicate', { count: 1 })
-            : undefined;
+  const evaluasiBaris = useCallback(
+    (
+      b: BarisReviewKelasCsv,
+      semua: BarisReviewKelasCsv[],
+    ): {
+      status: StatusBarisReview;
+      pesan?: string;
+      ruang?: RuangLabFisik;
+      hariIdx?: IndeksHari;
+    } => {
+      const masalah: string[] = [];
+      const mkBersih = mataKuliah.trim();
+      const kodeBersih = b.kode_kelas.trim();
 
+      if (!mkBersih) {
+        masalah.push(tx('Mata kuliah wajib dipilih', 'Course is required'));
+      }
+      if (!kodeBersih) {
+        masalah.push(tx('Kode kelas kosong', 'Class code is empty'));
+      }
+
+      const ruang = cocokkanRuang(b.ruangan_lab, ruanganLabs);
+      if (!ruang) {
+        masalah.push(
+          tx(
+            `Ruangan "${b.ruangan_lab || '-'}" tidak ditemukan`,
+            `Room "${b.ruangan_lab || '-'}" not found`,
+          ),
+        );
+      }
+
+      const hariIdx = parseHariCsv(b.hari);
+      if (hariIdx === null || hariIdx === 0) {
+        masalah.push(
+          tx('Hari harus Senin–Sabtu', 'Weekday must be Monday–Saturday'),
+        );
+      }
+
+      const jamMulai = b.jam_mulai.trim();
+      const jamSelesai = b.jam_selesai.trim();
+      if (!RE_JAM.test(jamMulai) || !RE_JAM.test(jamSelesai)) {
+        masalah.push(tx('Format jam wajib HH:mm', 'Time format must be HH:mm'));
+      } else if (jamSelesai <= jamMulai) {
+        masalah.push(
+          tx('Jam selesai harus setelah jam mulai', 'End time must be after start'),
+        );
+      } else if (!dalamJamOperasional({ jamMulai, jamSelesai })) {
+        masalah.push(
+          tx('Jam di luar operasional 07:00–20:00', 'Outside 07:00–20:00 hours'),
+        );
+      }
+
+      if (!RE_YMD.test(b.tanggal_mulai.trim())) {
+        masalah.push(
+          tx('Tanggal mulai wajib YYYY-MM-DD', 'Start date must be YYYY-MM-DD'),
+        );
+      }
+
+      if (masalah.length > 0) {
+        return { status: 'invalid', pesan: masalah.join(' · ') };
+      }
+
+      const kunciKelas = `${mkBersih.toLowerCase()}::${kodeBersih.toLowerCase()}`;
+      const sudahAdaDb = kelasList.some(
+        (k) =>
+          k.mataKuliah.trim().toLowerCase() === mkBersih.toLowerCase() &&
+          k.kodeKelas.trim().toLowerCase() === kodeBersih.toLowerCase(),
+      );
+      const duplikatCsv = semua.some(
+        (lain) =>
+          lain.id !== b.id &&
+          lain.nomorBaris < b.nomorBaris &&
+          `${mkBersih.toLowerCase()}::${lain.kode_kelas.trim().toLowerCase()}` ===
+            kunciKelas,
+      );
+
+      if (sudahAdaDb || duplikatCsv) {
+        return {
+          status: 'duplikat',
+          pesan: sudahAdaDb
+            ? tx('Kelas sudah ada di database', 'Class already exists')
+            : tx('Kode kelas duplikat di file CSV', 'Duplicate class code in CSV'),
+        };
+      }
+
+      return { status: 'valid', ruang, hariIdx: hariIdx! };
+    },
+    [mataKuliah, ruanganLabs, kelasList, isEn],
+  );
+
+  const itemsReview = useMemo<ItemReviewTampil<KeyFieldKelas>[]>(() => {
+    return barisCsv.map((b) => {
+      const ev = evaluasiBaris(b, barisCsv);
+      const hariLabel =
+        ev.hariIdx !== undefined
+          ? isEn
+            ? DAFTAR_HARI_EN[ev.hariIdx]
+            : DAFTAR_HARI_ID[ev.hariIdx]
+          : b.hari;
       return {
         id: b.id,
         nomorBaris: b.nomorBaris,
         diterima: b.diterima,
         status: ev.status,
-        judulUtama: b.nama || `Baris #${b.nomorBaris}`,
+        judulUtama:
+          mataKuliah.trim() && b.kode_kelas.trim()
+            ? `${mataKuliah.trim()} ${b.kode_kelas.trim()}`
+            : b.kode_kelas.trim() || `Baris #${b.nomorBaris}`,
         subjudul: [
-          b.alamat,
-          b.radius ? `${b.radius} m` : null,
-          b.graceMenit ? `Grace ${b.graceMenit}m` : null,
-          b.dendaNominal ? `Rp${b.dendaNominal}` : null,
+          b.ruangan_lab || '-',
+          hariLabel || '-',
+          b.jam_mulai && b.jam_selesai ? `${b.jam_mulai}–${b.jam_selesai}` : null,
+          b.tanggal_mulai || null,
         ]
           .filter(Boolean)
           .join(' · '),
-        pesanMasalah,
+        pesanMasalah: ev.pesan,
         nilaiField: {
-          nama: b.nama,
-          alamat: b.alamat,
-          lat: b.lat,
-          lng: b.lng,
-          radius: b.radius,
-          graceMenit: b.graceMenit,
-          dendaNominal: b.dendaNominal,
+          kode_kelas: b.kode_kelas,
+          ruangan_lab: b.ruangan_lab,
+          hari: b.hari,
+          jam_mulai: b.jam_mulai,
+          jam_selesai: b.jam_selesai,
+          tanggal_mulai: b.tanggal_mulai,
         },
       };
     });
-  }, [barisCsv, mataKuliah, labs, currentUser?.id, t]);
+  }, [barisCsv, evaluasiBaris, mataKuliah, isEn]);
 
   const handleUnduhTemplate = async () => {
     const res = await unduhTemplateCsv('lab');
@@ -193,17 +333,16 @@ export default function BulkLabScreen() {
     }
 
     setNamaFile(res.fileName);
-    const mapped: BarisReviewLab[] = res.rows.map((r, idx) => ({
-      id: `lab-row-${Date.now()}-${idx}`,
+    const mapped: BarisReviewKelasCsv[] = res.rows.map((r, idx) => ({
+      id: `kelas-row-${Date.now()}-${idx}`,
       nomorBaris: idx + 1,
       diterima: true,
-      nama: r.nama ?? '',
-      alamat: r.alamat ?? '',
-      lat: r.lat ?? '',
-      lng: r.lng ?? '',
-      radius: r.radius ?? '',
-      graceMenit: r.graceMenit || String(DEFAULT_GRACE_MENIT),
-      dendaNominal: r.dendaNominal || String(DEFAULT_DENDA_NOMINAL),
+      kode_kelas: r.kode_kelas ?? '',
+      ruangan_lab: r.ruangan_lab ?? '',
+      hari: r.hari ?? '',
+      jam_mulai: r.jam_mulai ?? '',
+      jam_selesai: r.jam_selesai ?? '',
+      tanggal_mulai: r.tanggal_mulai ?? '',
     }));
     setBarisCsv(mapped);
   };
@@ -217,24 +356,18 @@ export default function BulkLabScreen() {
   const handleTerimaSemuaValid = useCallback(() => {
     setBarisCsv((prev) =>
       prev.map((b) => {
-        const ev = evaluasiBarisLab(
-          b,
-          prev,
-          mataKuliah,
-          labs,
-          currentUser?.id,
-        );
+        const ev = evaluasiBaris(b, prev);
         return ev.status === 'valid' ? { ...b, diterima: true } : b;
       }),
     );
-  }, [mataKuliah, labs, currentUser?.id]);
+  }, [evaluasiBaris]);
 
   const handleTolakSemua = useCallback(() => {
     setBarisCsv((prev) => prev.map((b) => ({ ...b, diterima: false })));
   }, []);
 
   const handleUbahField = useCallback(
-    (id: string, key: KeyFieldLab, nilai: string) => {
+    (id: string, key: KeyFieldKelas, nilai: string) => {
       setHasilSimpan(null);
       setBarisCsv((prev) =>
         prev.map((b) => (b.id === id ? { ...b, [key]: nilai } : b)),
@@ -250,22 +383,45 @@ export default function BulkLabScreen() {
       return;
     }
 
-    const payloads = barisCsv
+    const barisValid = barisCsv
       .filter((b) => b.diterima)
-      .map((b) =>
-        evaluasiBarisLab(b, barisCsv, mataKuliah, labs, currentUser?.id),
-      )
-      .filter((ev) => ev.status === 'valid' && ev.payload !== null)
-      .map((ev) => ev.payload!);
+      .map((b) => ({ baris: b, ev: evaluasiBaris(b, barisCsv) }))
+      .filter(
+        (x) =>
+          x.ev.status === 'valid' && x.ev.ruang && x.ev.hariIdx !== undefined,
+      );
 
-    if (payloads.length === 0) return;
+    if (barisValid.length === 0) return;
 
     setMenyimpan(true);
     try {
-      const res = await createLabsBulk(mataKuliah.trim(), payloads);
-      setHasilSimpan(res);
-      if (res.berhasil > 0) {
-        showToast(t('resultSuccessCount', { count: res.berhasil }));
+      let berhasil = 0;
+      const gagal: { baris: number; alasan: string }[] = [];
+
+      for (const { baris, ev } of barisValid) {
+        const res = await buatKelasBaru(
+          {
+            mataKuliah: mataKuliah.trim(),
+            kodeKelas: baris.kode_kelas.trim(),
+            ruanganLabId: ev.ruang!.id,
+            hariRutin: ev.hariIdx!,
+            jamMulai: baris.jam_mulai.trim(),
+            jamSelesai: baris.jam_selesai.trim(),
+            tanggalMulai: baris.tanggal_mulai.trim(),
+          },
+          [],
+          [],
+        );
+        if (res.ok) {
+          berhasil += 1;
+        } else {
+          gagal.push({ baris: baris.nomorBaris, alasan: res.alasan });
+        }
+      }
+
+      setHasilSimpan({ berhasil, gagal });
+      if (berhasil > 0) {
+        showToast(t('resultSuccessCount', { count: berhasil }));
       }
     } finally {
       setMenyimpan(false);
@@ -278,7 +434,7 @@ export default function BulkLabScreen() {
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
+      <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('cancel')}
@@ -290,222 +446,173 @@ export default function BulkLabScreen() {
         >
           <ArrowLeft size={20} color={themeColors.textPrimary} />
         </Pressable>
-        <View style={styles.headerCopy}>
-          <Text style={styles.kicker}>{t('bulkLabKicker')}</Text>
-          <Text style={styles.title} numberOfLines={1}>
-            {t('bulkLabTitle')}
-          </Text>
-        </View>
+        <Text style={styles.topBarTitle} numberOfLines={1}>
+          {tx('Impor Kelas CSV', 'Import Classes CSV')}
+        </Text>
+        <View style={{ width: 44 }} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: Math.max(insets.bottom, spacing.s6) + spacing.s6 },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
       >
-        <Text style={styles.subtitle}>{t('bulkLabSub')}</Text>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, spacing.s6) + spacing.s6 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Langkah 1: Mata Kuliah (Dropdown) & Unduh Template */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>{t('step1Config')}</Text>
 
-        {/* Langkah 1: Mata Kuliah & Unduh Template */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('step1Config')}</Text>
-          <Text style={styles.fieldLabel}>{t('fieldMataKuliah')}</Text>
-          <TextInput
-            value={mataKuliah}
-            onChangeText={(txt) => {
-              setMataKuliah(txt);
-              if (errorCsv) setErrorCsv(null);
-            }}
-            placeholder={t('placeholderMataKuliah')}
-            placeholderTextColor={themeColors.textMuted}
-            editable={!menyimpan}
-            style={styles.input}
-          />
+            <DropdownSelect
+              label={t('fieldMataKuliah')}
+              value={mataKuliah}
+              placeholder={tx('Pilih mata kuliah…', 'Select course…')}
+              options={mkOptions}
+              disabled={menyimpan || mkOptions.length === 0}
+              onSelect={(val) => {
+                setMataKuliah(val);
+                if (errorCsv) setErrorCsv(null);
+              }}
+            />
 
-          {daftarMkAda.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipRow}
+            <Tombol
+              variant="sekunder"
+              icon={<Download size={16} color={themeColors.textPrimary} />}
+              onPress={handleUnduhTemplate}
             >
-              {daftarMkAda.map((mk) => (
-                <FilterChip
-                  key={mk}
-                  label={mk}
-                  aktif={mataKuliah.trim().toLowerCase() === mk.toLowerCase()}
-                  onPress={() => {
-                    if (!menyimpan) setMataKuliah(mk);
-                  }}
-                />
-              ))}
-            </ScrollView>
-          ) : null}
+              {t('downloadTemplate')}
+            </Tombol>
+          </View>
 
-          <Tombol
-            variant="sekunder"
-            icon={<Download size={16} color={themeColors.textPrimary} />}
-            onPress={handleUnduhTemplate}
-          >
-            {t('downloadTemplate')}
-          </Tombol>
-        </View>
+          {/* Langkah 2: Unggah File CSV */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>{t('step2Upload')}</Text>
+            <Tombol
+              variant="primer"
+              icon={<Upload size={16} color={themeColors.onPrimary} />}
+              disabled={menyimpan}
+              onPress={handlePilihCsv}
+            >
+              {namaFile ? t('replaceCsvBtn') : t('pickCsvBtn')}
+            </Tombol>
+            {namaFile ? (
+              <View style={styles.fileInfoRow}>
+                <FileSpreadsheet size={16} color={themeColors.sesiDibukaFg} />
+                <Text style={styles.fileInfoText}>
+                  {t('pickedFileLabel', {
+                    name: namaFile,
+                    count: barisCsv.length,
+                  })}
+                </Text>
+              </View>
+            ) : null}
+            {errorCsv ? (
+              <View style={styles.errorBox} accessibilityRole="alert">
+                <Text style={styles.errorText}>{errorCsv}</Text>
+              </View>
+            ) : null}
+          </View>
 
-        {/* Langkah 2: Unggah File CSV */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('step2Upload')}</Text>
-          <Tombol
-            variant="primer"
-            icon={<Upload size={16} color={themeColors.onPrimary} />}
-            disabled={menyimpan}
-            onPress={handlePilihCsv}
-          >
-            {namaFile ? t('replaceCsvBtn') : t('pickCsvBtn')}
-          </Tombol>
-          {namaFile ? (
-            <View style={styles.fileInfoRow}>
-              <FileSpreadsheet size={16} color={themeColors.sesiDibukaFg} />
-              <Text style={styles.fileInfoText}>
-                {t('pickedFileLabel', {
-                  name: namaFile,
-                  count: barisCsv.length,
-                })}
-              </Text>
-            </View>
-          ) : null}
-          {errorCsv ? (
-            <View style={styles.errorBox} accessibilityRole="alert">
-              <Text style={styles.errorText}>{errorCsv}</Text>
-            </View>
-          ) : null}
-        </View>
-
-        {/* Langkah 3: Review & Koreksi Baris */}
-        <View style={styles.sectionWrap}>
-          <Text style={styles.sectionTitle}>{t('step3Review')}</Text>
-          <ImportReviewList
-            items={itemsReview}
-            fields={fields}
-            onToggleTerima={handleToggleTerima}
-            onTerimaSemuaValid={handleTerimaSemuaValid}
-            onTolakSemua={handleTolakSemua}
-            onUbahField={handleUbahField}
-            onSimpan={handleSimpan}
-            menyimpan={menyimpan}
-            hasilSimpan={hasilSimpan}
-          />
-        </View>
-      </ScrollView>
+          {/* Langkah 3: Review & Koreksi Baris */}
+          <View style={styles.sectionWrap}>
+            <Text style={styles.sectionTitle}>{t('step3Review')}</Text>
+            <ImportReviewList
+              items={itemsReview}
+              fields={fields}
+              onToggleTerima={handleToggleTerima}
+              onTerimaSemuaValid={handleTerimaSemuaValid}
+              onTolakSemua={handleTolakSemua}
+              onUbahField={handleUbahField}
+              onSimpan={handleSimpan}
+              menyimpan={menyimpan}
+              hasilSimpan={hasilSimpan}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
 const buatGaya = (w: ThemeColors) =>
   StyleSheet.create({
-    root: {
-      flex: 1,
-      backgroundColor: w.background,
-    },
-    header: {
-      minHeight: 64,
-      paddingHorizontal: layout.screenPadding,
-      paddingVertical: spacing.s2,
+    root: { flex: 1, backgroundColor: w.background },
+    topBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.s3,
-      borderBottomWidth: 1,
-      borderBottomColor: w.border,
+      justifyContent: 'space-between',
+      paddingHorizontal: layout.screenPadding,
+      paddingVertical: spacing.s3,
     },
     backBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: 13,
+      width: 44,
+      height: 44,
+      borderRadius: radius.pill,
       borderWidth: 1,
       borderColor: w.border,
       backgroundColor: w.surface,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    pressed: { opacity: 0.75 },
-    headerCopy: { flex: 1 },
-    kicker: {
-      ...type.micro,
-      color: w.textMuted,
-      letterSpacing: 1.1,
-    },
-    title: {
+    topBarTitle: {
       ...type.h2,
+      fontSize: 18,
       color: w.textPrimary,
+      flex: 1,
+      textAlign: 'center',
     },
     content: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: 540,
       paddingHorizontal: layout.screenPadding,
-      paddingTop: spacing.s4,
+      paddingTop: spacing.s2,
       gap: spacing.s4,
     },
-    subtitle: {
-      ...type.caption,
-      color: w.textSecondary,
-      lineHeight: 19,
-    },
     card: {
-      padding: spacing.s4,
-      borderRadius: radius.card,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: w.border,
       backgroundColor: w.surface,
+      padding: spacing.s4,
       gap: spacing.s3,
     },
-    sectionWrap: {
-      gap: spacing.s2,
-    },
+    sectionWrap: { gap: spacing.s3 },
     sectionTitle: {
-      ...type.bodyStrong,
-      fontFamily: fontFamily.bold,
+      ...type.cardTitle,
       color: w.textPrimary,
-    },
-    fieldLabel: {
-      ...type.caption,
-      fontFamily: fontFamily.semibold,
-      color: w.textSecondary,
-    },
-    input: {
-      minHeight: 46,
-      borderRadius: radius.button,
-      borderWidth: 1,
-      borderColor: w.border,
-      backgroundColor: w.background,
-      paddingHorizontal: spacing.s3 + 2,
-      paddingVertical: 10,
-      ...type.body,
-      color: w.textPrimary,
-    },
-    chipRow: {
-      gap: spacing.s2,
     },
     fileInfoRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.s2,
-      padding: spacing.s2 + 2,
       borderRadius: radius.button,
       backgroundColor: w.sesiDibukaBg,
+      paddingHorizontal: spacing.s3,
+      paddingVertical: spacing.s2 + 2,
     },
     fileInfoText: {
       ...type.caption,
-      fontFamily: fontFamily.semibold,
+      fontFamily: fontFamily.bold,
       color: w.sesiDibukaFg,
       flex: 1,
     },
     errorBox: {
-      padding: spacing.s3,
       borderRadius: radius.button,
       borderWidth: 1,
       borderColor: w.dangerBorder,
       backgroundColor: w.errorBg,
+      padding: spacing.s3,
     },
     errorText: {
       ...type.caption,
+      fontFamily: fontFamily.semibold,
       color: w.errorFg,
     },
+    pressed: { opacity: 0.78 },
   });

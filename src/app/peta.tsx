@@ -71,10 +71,18 @@ export default function PetaScreen() {
 }
 
 function PetaContent() {
-  const { labs, error, retrySync } = useSession();
+  const { labs: allLabs, kelasPraktikum, error, retrySync } = useSession();
   const { themeColors, language } = usePreferences();
   const teks = teksPeta(language);
   const styles = useMemo(() => buatGaya(themeColors), [themeColors]);
+
+  // Hanya tampilkan ruangan lab fisik (bukan proyeksi kelas praktikum seperti Basis Data B1 / Sistem Operasi S1)
+  const labs = useMemo(() => {
+    const kelasIds = new Set(kelasPraktikum.map((k) => k.id));
+    return allLabs.filter(
+      (lab) => !kelasIds.has(lab.id) && !lab.mataKuliah?.trim(),
+    );
+  }, [allLabs, kelasPraktikum]);
   // `pesanError` dari hook selalu berbahasa Indonesia; copy banner diambil dari
   // kamus P2 agar ikut bahasa aplikasi.
   const { status: statusLokasi, koordinat, mintaIzin, coba } = useLocation();

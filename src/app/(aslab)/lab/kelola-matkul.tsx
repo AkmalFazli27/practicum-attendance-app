@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +17,6 @@ import {
   BookOpen,
   Calendar,
   Edit3,
-  FileSpreadsheet,
   Plus,
   Sliders,
   Trash2,
@@ -216,16 +217,6 @@ export default function KelolaMatkulScreen() {
           { paddingBottom: insets.bottom + 32 },
         ]}
       >
-        <Pressable
-          onPress={() => router.push('/(aslab)/lab/bulk-lab' as any)}
-          style={({ pressed }) => [s.csvSecondaryBtn, pressed && s.pressed]}
-        >
-          <FileSpreadsheet size={14} color={tc.textSecondary} />
-          <Text style={s.csvSecondaryText}>
-            {tx('Impor CSV', 'Import CSV')}
-          </Text>
-        </Pressable>
-
         {mataKuliahList.length === 0 ? (
           <EmptyState
             judul={tx('Belum ada mata kuliah', 'No courses yet')}
@@ -336,143 +327,158 @@ export default function KelolaMatkulScreen() {
         animationType="fade"
         onRequestClose={() => setModalOpen(false)}
       >
-        <Pressable
-          style={s.modalOverlay}
-          onPress={() => setModalOpen(false)}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
         >
           <Pressable
-            style={s.modalSheet}
-            onPress={(e) => e.stopPropagation()}
+            style={s.modalOverlay}
+            onPress={() => setModalOpen(false)}
           >
-            <View style={s.modalHandle} />
-            <Text style={s.modalTitle}>
-              {isEditingExisting
-                ? tx('Atur Jadwal & Aturan Matkul', 'Configure Course Rules')
-                : tx('Tambah Mata Kuliah Baru', 'Add New Course')}
-            </Text>
-
-            <View style={s.fieldWrap}>
-              <Text style={s.label}>
-                {tx('Nama Mata Kuliah', 'Course Name')}
+            <Pressable
+              style={[
+                s.modalSheet,
+                { paddingBottom: Math.max(insets.bottom, 20) + 12 },
+              ]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View style={s.modalHandle} />
+              <Text style={s.modalTitle}>
+                {isEditingExisting
+                  ? tx('Atur Jadwal & Aturan Matkul', 'Configure Course Rules')
+                  : tx('Tambah Mata Kuliah Baru', 'Add New Course')}
               </Text>
-              <TextInput
-                value={namaMk}
-                onChangeText={setNamaMk}
-                editable={!isEditingExisting}
-                placeholder={tx('Contoh: Basis Data', 'e.g. Basis Data')}
-                placeholderTextColor={tc.textMuted}
-                style={[s.input, isEditingExisting && { opacity: 0.7 }]}
-              />
-            </View>
 
-            <View style={s.fieldWrap}>
-              <View style={s.rowBetween}>
-                <Text style={s.label}>
-                  {tx(
-                    'Jumlah Pertemuan (Jadwal Semester)',
-                    'Total Semester Meetings',
-                  )}
-                </Text>
-                <View style={s.pillBadge}>
-                  <Text style={s.pillBadgeText}>
-                    {pertemuanTeks || 0} {tx('sesi', 'sessions')}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={s.stepperRow}>
-                <Pressable
-                  onPress={() => {
-                    const cur = parseInt(pertemuanTeks, 10) || 8;
-                    setPertemuanTeks(String(Math.max(1, cur - 1)));
-                  }}
-                  style={s.stepBtn}
-                >
-                  <Text style={s.stepBtnText}>- 1</Text>
-                </Pressable>
-                <TextInput
-                  value={pertemuanTeks}
-                  onChangeText={(txt) =>
-                    setPertemuanTeks(txt.replace(/[^\d]/g, ''))
-                  }
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  style={s.centerInput}
-                />
-                <Pressable
-                  onPress={() => {
-                    const cur = parseInt(pertemuanTeks, 10) || 8;
-                    setPertemuanTeks(String(Math.min(20, cur + 1)));
-                  }}
-                  style={s.stepBtn}
-                >
-                  <Text style={s.stepBtnText}>+ 1</Text>
-                </Pressable>
-              </View>
-
-              <View style={s.presetRow}>
-                {[8, 10, 12, 14, 16].map((n) => {
-                  const aktif = pertemuanTeks === String(n);
-                  return (
-                    <Pressable
-                      key={n}
-                      onPress={() => setPertemuanTeks(String(n))}
-                      style={[s.presetChip, aktif && s.presetChipActive]}
-                    >
-                      <Text
-                        style={[
-                          s.presetChipText,
-                          aktif && s.presetChipTextActive,
-                        ]}
-                      >
-                        {n}x
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={s.twoCol}>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Text style={s.label}>Grace (menit)</Text>
-                <TextInput
-                  value={graceTeks}
-                  onChangeText={(txt) =>
-                    setGraceTeks(txt.replace(/[^\d]/g, ''))
-                  }
-                  keyboardType="number-pad"
-                  style={s.input}
-                />
-              </View>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Text style={s.label}>Denda (Rp)</Text>
-                <TextInput
-                  value={dendaTeks}
-                  onChangeText={(txt) =>
-                    setDendaTeks(txt.replace(/[^\d]/g, ''))
-                  }
-                  keyboardType="number-pad"
-                  style={s.input}
-                />
-              </View>
-            </View>
-
-            <View style={s.modalActions}>
-              <Pressable
-                onPress={() => setModalOpen(false)}
-                style={s.cancelBtn}
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ gap: 14 }}
+                style={{ maxHeight: 460 }}
               >
-                <Text style={s.cancelBtnText}>{tx('Batal', 'Cancel')}</Text>
-              </Pressable>
-              <Pressable onPress={handleKlikSimpanForm} style={s.saveBtn}>
-                <Text style={s.saveBtnText}>
-                  {tx('Simpan Mata Kuliah', 'Save Course')}
-                </Text>
-              </Pressable>
-            </View>
+                <View style={s.fieldWrap}>
+                  <Text style={s.label}>
+                    {tx('Nama Mata Kuliah', 'Course Name')}
+                  </Text>
+                  <TextInput
+                    value={namaMk}
+                    onChangeText={setNamaMk}
+                    editable={!isEditingExisting}
+                    placeholder={tx('Contoh: Basis Data', 'e.g. Basis Data')}
+                    placeholderTextColor={tc.textMuted}
+                    style={[s.input, isEditingExisting && { opacity: 0.7 }]}
+                  />
+                </View>
+
+                <View style={s.fieldWrap}>
+                  <View style={s.rowBetween}>
+                    <Text style={s.label}>
+                      {tx(
+                        'Jumlah Pertemuan (Jadwal Semester)',
+                        'Total Semester Meetings',
+                      )}
+                    </Text>
+                    <View style={s.pillBadge}>
+                      <Text style={s.pillBadgeText}>
+                        {pertemuanTeks || 0} {tx('sesi', 'sessions')}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={s.stepperRow}>
+                    <Pressable
+                      onPress={() => {
+                        const cur = parseInt(pertemuanTeks, 10) || 8;
+                        setPertemuanTeks(String(Math.max(1, cur - 1)));
+                      }}
+                      style={s.stepBtn}
+                    >
+                      <Text style={s.stepBtnText}>- 1</Text>
+                    </Pressable>
+                    <TextInput
+                      value={pertemuanTeks}
+                      onChangeText={(txt) =>
+                        setPertemuanTeks(txt.replace(/[^\d]/g, ''))
+                      }
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      style={s.centerInput}
+                    />
+                    <Pressable
+                      onPress={() => {
+                        const cur = parseInt(pertemuanTeks, 10) || 8;
+                        setPertemuanTeks(String(Math.min(20, cur + 1)));
+                      }}
+                      style={s.stepBtn}
+                    >
+                      <Text style={s.stepBtnText}>+ 1</Text>
+                    </Pressable>
+                  </View>
+
+                  <View style={s.presetRow}>
+                    {[8, 10, 12, 14, 16].map((n) => {
+                      const aktif = pertemuanTeks === String(n);
+                      return (
+                        <Pressable
+                          key={n}
+                          onPress={() => setPertemuanTeks(String(n))}
+                          style={[s.presetChip, aktif && s.presetChipActive]}
+                        >
+                          <Text
+                            style={[
+                              s.presetChipText,
+                              aktif && s.presetChipTextActive,
+                            ]}
+                          >
+                            {n}x
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={s.twoCol}>
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <Text style={s.label}>Grace (menit)</Text>
+                    <TextInput
+                      value={graceTeks}
+                      onChangeText={(txt) =>
+                        setGraceTeks(txt.replace(/[^\d]/g, ''))
+                      }
+                      keyboardType="number-pad"
+                      style={s.input}
+                    />
+                  </View>
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <Text style={s.label}>Denda (Rp)</Text>
+                    <TextInput
+                      value={dendaTeks}
+                      onChangeText={(txt) =>
+                        setDendaTeks(txt.replace(/[^\d]/g, ''))
+                      }
+                      keyboardType="number-pad"
+                      style={s.input}
+                    />
+                  </View>
+                </View>
+              </ScrollView>
+
+              <View style={s.modalActions}>
+                <Pressable
+                  onPress={() => setModalOpen(false)}
+                  style={s.cancelBtn}
+                >
+                  <Text style={s.cancelBtnText}>{tx('Batal', 'Cancel')}</Text>
+                </Pressable>
+                <Pressable onPress={handleKlikSimpanForm} style={s.saveBtn}>
+                  <Text style={s.saveBtnText}>
+                    {tx('Simpan Mata Kuliah', 'Save Course')}
+                  </Text>
+                </Pressable>
+              </View>
+            </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Dialog Konfirmasi Hapus Mata Kuliah di Tengah Layar */}

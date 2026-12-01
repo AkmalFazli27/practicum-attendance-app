@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
@@ -11,319 +15,445 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   ArrowLeftRight,
-  CheckCircle2,
   Info,
+  Search,
 } from 'lucide-react-native';
 
-import { useAslabStore } from '@/components/aslab/lab/aslabStore';
-import { useLabI18n } from '@/components/aslab/lab/i18nLab';
 import {
-  ConfirmSheet,
-  EmptyState,
-  FilterChip,
-  Tombol,
-  useToast,
-} from '@/components/ui';
+  ConfirmDialogModal,
+  DropdownSelect,
+  type DropdownOption,
+} from '@/components/aslab/lab/AslabUi';
+import {
+  DAFTAR_HARI_EN,
+  DAFTAR_HARI_ID,
+  useAslabStore,
+  type IndeksHari,
+} from '@/components/aslab/lab/aslabStore';
+import { EmptyState, FilterChip, useToast } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
-import type { Keanggotaan, Lab } from '@/data/dummy';
+import type { Keanggotaan } from '@/data/dummy';
 import {
   fontFamily,
   layout,
   radius,
   spacing,
-  type,
+  type as tipe,
   type ThemeColors,
 } from '@/theme/tokens';
+import { inisialNama } from '@/utils/format';
 
 /**
- * Layar Pindah Praktikan / Asprak antar lab tanpa memindahkan jadwal atau sesi (FR-32).
+ * Layar Pindah Kelas Praktikan / Asprak (FR-32).
+ * Business Rule Ketat:
+ * - Anggota harus sudah terdaftar di kelas suatu mata kuliah.
+ * - Perpindahan HANYA dapat dilakukan ke kelas lain dalam Mata Kuliah yang SAMA
+ *   (contoh: Basis Data B1 -> Basis Data B2 / C1 / C2).
  */
 export default function PindahAnggotaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const { themeColors } = usePreferences();
-  const { t } = useLabI18n();
-  const styles = useMemo(() => buatGaya(themeColors), [themeColors]);
+  const { themeColors: tc, language } = usePreferences();
+  const isEn = language === 'en';
+  const tx = (id: string, en: string) => (isEn ? en : id);
+  const s = useMemo(() => buatGaya(tc), [tc]);
 
-  const {
-    currentUser,
-    labs: sessionLabs,
-    users,
-  } = useSession();
-  const {
-    kelasList,
-    keanggotaanAll: keanggotaanLab,
-    pindahKelasAnggota,
-  } = useAslabStore();
+  const { currentUser, users } = useSession();
+  const { kelasList, keanggotaanAll, pindahKelasAnggota } = useAslabStore();
 
-  const labs = useMemo<Lab[]>(() => {
-    if (kelasList.length > 0) {
-      return kelasList.map((k) => ({
-        id: k.id,
-        nama: k.namaKelas,
-        mataKuliah: k.mataKuliah,
-        ruanganLab: k.ruanganLabNama,
-        alamat: k.alamat,
-        lat: k.lat,
-        lng: k.lng,
-        radius: k.radius,
-      }));
-    }
-    return sessionLabs;
-  }, [kelasList, sessionLabs]);
+  const [filterMk, setFilterMk] = useState<string>('ALL');
+  const [filterKelasId, setFilterKelasId] = useState<string>('ALL');
+  const [filterPeran, setFilterPeran] = useState<'praktikan' | 'asprak'>(
+    'praktikan',
+  );
+  const [queryCari, setQueryCari] = useState('');
 
-  const [filterLabId, setFilterLabId] = useState<string>('ALL');
-  const [selectedKeanggotaan, setSelectedKeanggotaan] =
-    useState<Keanggotaan | null>(null);
-  const [tujuanLabId, setTujuanLabId] = useState<string | null>(null);
-  const [konfirmasiVisible, setKonfirmasiVisible] = useState(false);
+  // Modal pilih tujuan & konfirmasi
+  const [selectedItem, setSelectedItem] = useState<Keanggotaan | null>(null);
+  const [tujuanKelasId, setTujuanKelasId] = useState<string>('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [memindahkan, setMemindahkan] = useState(false);
 
   const userMap = useMemo(
     () => new Map(users.map((u) => [u.id, u])),
     [users],
   );
-  const labMap = useMemo(
-    () => new Map(labs.map((l) => [l.id, l])),
-    [labs],
+  const kelasMap = useMemo(
+    () => new Map(kelasList.map((k) => [k.id, k])),
+    [kelasList],
   );
 
+  const namaHari = (h: IndeksHari) =>
+    isEn ? DAFTAR_HARI_EN[h] : DAFTAR_HARI_ID[h];
+
+  const filterMkOptions = useMemo<DropdownOption[]>(() => {
+    const daftar = Array.from(new Set(kelasList.map((k) => k.mataKuliah))).sort(
+      (a, b) => a.localeCompare(b),
+    );
+    return [
+      { label: tx('Semua Mata Kuliah', 'All Courses'), value: 'ALL' },
+      ...daftar.map((mk) => ({ label: mk, value: mk })),
+    ];
+  }, [kelasList, isEn]);
+
+  const filterKelasOptions = useMemo<DropdownOption[]>(() => {
+    const subset =
+      filterMk === 'ALL'
+        ? kelasList
+        : kelasList.filter((k) => k.mataKuliah === filterMk);
+    return [
+      {
+        label: tx('Semua Kelas Asal', 'All Source Classes'),
+        value: 'ALL',
+      },
+      ...subset.map((k) => ({
+        label: k.namaKelas,
+        value: k.id,
+        subtitle: `${k.ruanganLabNama} · ${namaHari(k.hariRutin)} ${k.jamMulai}`,
+      })),
+    ];
+  }, [kelasList, filterMk, isEn]);
+
   const daftarAnggota = useMemo(() => {
-    if (filterLabId === 'ALL') return keanggotaanLab;
-    return keanggotaanLab.filter((k) => k.labId === filterLabId);
-  }, [keanggotaanLab, filterLabId]);
+    const q = queryCari.trim().toLowerCase();
+    return keanggotaanAll
+      .filter((k) => {
+        const kls = kelasMap.get(k.labId);
+        if (!kls) return false;
+        if (filterMk !== 'ALL' && kls.mataKuliah !== filterMk) return false;
+        if (filterKelasId !== 'ALL' && k.labId !== filterKelasId) return false;
+        if (k.peran !== filterPeran) return false;
+        if (!q) return true;
+        const u = userMap.get(k.uid);
+        return (
+          (u?.nama ?? '').toLowerCase().includes(q) ||
+          (u?.nim ?? '').toLowerCase().includes(q) ||
+          (u?.email ?? '').toLowerCase().includes(q) ||
+          kls.namaKelas.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const na = userMap.get(a.uid)?.nama ?? a.uid;
+        const nb = userMap.get(b.uid)?.nama ?? b.uid;
+        return na.localeCompare(nb);
+      });
+  }, [
+    keanggotaanAll,
+    kelasMap,
+    filterMk,
+    filterKelasId,
+    filterPeran,
+    queryCari,
+    userMap,
+  ]);
 
-  const labTujuanTersedia = useMemo(() => {
-    if (!selectedKeanggotaan) return [];
-    return labs.filter((l) => l.id !== selectedKeanggotaan.labId);
-  }, [labs, selectedKeanggotaan]);
+  // Business Rule: HANYA kelas pada Mata Kuliah yang SAMA
+  const tujuanOptions = useMemo<DropdownOption[]>(() => {
+    if (!selectedItem) return [];
+    const sudahIkutIds = new Set(
+      keanggotaanAll
+        .filter((k) => k.uid === selectedItem.uid)
+        .map((k) => k.labId),
+    );
+    const klsAsal = kelasMap.get(selectedItem.labId);
+    if (!klsAsal) return [];
+    const mkAsal = klsAsal.mataKuliah.trim().toLowerCase();
 
-  const handlePilihAnggota = (item: Keanggotaan) => {
-    setSelectedKeanggotaan(item);
-    const kandidat = labs.find((l) => l.id !== item.labId);
-    setTujuanLabId(kandidat?.id ?? null);
-  };
-
-  const handleKonfirmasiPindah = async () => {
-    if (!selectedKeanggotaan || !tujuanLabId || memindahkan) return;
-
-    if (tujuanLabId === selectedKeanggotaan.labId) {
-      showToast(t('moveSameLabError'));
-      setKonfirmasiVisible(false);
-      return;
-    }
-
-    const labTujuan = labMap.get(tujuanLabId);
-    if (!labTujuan) {
-      showToast(t('moveTargetMissingError'));
-      setKonfirmasiVisible(false);
-      return;
-    }
-
-    setMemindahkan(true);
-    try {
-      const res = await pindahKelasAnggota(
-        selectedKeanggotaan.uid,
-        selectedKeanggotaan.labId,
-        tujuanLabId,
-      );
-      setKonfirmasiVisible(false);
-      if (!res.ok) {
-        showToast(res.alasan);
-        return;
-      }
-
-      const nama =
-        userMap.get(selectedKeanggotaan.uid)?.nama ?? selectedKeanggotaan.uid;
-      showToast(t('moveSuccessToast', { nama, lab: labTujuan.nama }));
-      setSelectedKeanggotaan(null);
-      setTujuanLabId(null);
-    } finally {
-      setMemindahkan(false);
-    }
-  };
+    return kelasList
+      .filter(
+        (k) =>
+          k.id !== selectedItem.labId &&
+          k.mataKuliah.trim().toLowerCase() === mkAsal &&
+          !sudahIkutIds.has(k.id),
+      )
+      .sort((a, b) => a.namaKelas.localeCompare(b.namaKelas))
+      .map((k) => ({
+        label: k.namaKelas,
+        value: k.id,
+        subtitle: `${k.ruanganLabNama} · ${namaHari(k.hariRutin)} ${k.jamMulai}–${k.jamSelesai}`,
+      }));
+  }, [selectedItem, keanggotaanAll, kelasList, kelasMap, isEn]);
 
   if (currentUser && currentUser.peran !== 'aslab') {
     return <Redirect href="/" />;
   }
 
-  const namaTerpilih = selectedKeanggotaan
-    ? userMap.get(selectedKeanggotaan.uid)?.nama ?? selectedKeanggotaan.uid
+  const handlePilihMk = (mk: string) => {
+    setFilterMk(mk);
+    setFilterKelasId('ALL');
+  };
+
+  const bukaPilihTujuan = (item: Keanggotaan) => {
+    const klsAsal = kelasMap.get(item.labId);
+    if (!klsAsal) return;
+    const sudahIkutIds = new Set(
+      keanggotaanAll.filter((k) => k.uid === item.uid).map((k) => k.labId),
+    );
+    const mkAsal = klsAsal.mataKuliah.trim().toLowerCase();
+    const kandidat = kelasList
+      .filter(
+        (k) =>
+          k.id !== item.labId &&
+          k.mataKuliah.trim().toLowerCase() === mkAsal &&
+          !sudahIkutIds.has(k.id),
+      )
+      .sort((a, b) => a.namaKelas.localeCompare(b.namaKelas))[0];
+
+    setSelectedItem(item);
+    setTujuanKelasId(kandidat?.id ?? '');
+  };
+
+  const eksekusiPindah = async () => {
+    if (!selectedItem || !tujuanKelasId || memindahkan) return;
+    setMemindahkan(true);
+    try {
+      const res = await pindahKelasAnggota(
+        selectedItem.uid,
+        selectedItem.labId,
+        tujuanKelasId,
+      );
+      setConfirmOpen(false);
+      if (!res.ok) {
+        showToast(res.alasan);
+        return;
+      }
+      const nama = userMap.get(selectedItem.uid)?.nama ?? selectedItem.uid;
+      const tujuan = kelasMap.get(tujuanKelasId)?.namaKelas ?? tujuanKelasId;
+      setSelectedItem(null);
+      setTujuanKelasId('');
+      showToast(
+        tx(
+          `${nama} dipindahkan ke ${tujuan}.`,
+          `${nama} transferred to ${tujuan}.`,
+        ),
+      );
+    } finally {
+      setMemindahkan(false);
+    }
+  };
+
+  const namaTerpilih = selectedItem
+    ? userMap.get(selectedItem.uid)?.nama ?? selectedItem.uid
     : '';
-  const namaLabAsal = selectedKeanggotaan
-    ? labMap.get(selectedKeanggotaan.labId)?.nama ?? selectedKeanggotaan.labId
-    : '';
-  const namaLabTujuan = tujuanLabId
-    ? labMap.get(tujuanLabId)?.nama ?? tujuanLabId
+  const klsAsalObj = selectedItem ? kelasMap.get(selectedItem.labId) : undefined;
+  const namaAsal = klsAsalObj?.namaKelas ?? selectedItem?.labId ?? '';
+  const namaTujuan = tujuanKelasId
+    ? kelasMap.get(tujuanKelasId)?.namaKelas ?? tujuanKelasId
     : '';
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
+    <View style={[s.root, { paddingTop: insets.top }]}>
+      <View style={s.topBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t('cancel')}
           onPress={() => router.back()}
-          style={({ pressed }) => [
-            styles.backBtn,
-            pressed && styles.pressed,
-          ]}
+          style={({ pressed }) => [s.backBtn, pressed && s.pressed]}
         >
-          <ArrowLeft size={20} color={themeColors.textPrimary} />
+          <ArrowLeft size={20} color={tc.textPrimary} />
         </Pressable>
-        <View style={styles.headerCopy}>
-          <Text style={styles.kicker}>{t('moveKicker')}</Text>
-          <Text style={styles.title} numberOfLines={1}>
-            {t('moveTitle')}
-          </Text>
-        </View>
+        <Text style={s.topBarTitle} numberOfLines={1}>
+          {tx('Pindah Kelas Praktikum', 'Transfer Practicum Class')}
+        </Text>
+        <View style={{ width: 44 }} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: Math.max(insets.bottom, spacing.s6) + spacing.s6 },
-        ]}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
       >
-        <Text style={styles.subtitle}>{t('moveSub')}</Text>
+        <ScrollView
+          contentContainerStyle={[
+            s.content,
+            { paddingBottom: Math.max(insets.bottom, 24) + 24 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={s.infoNotice}>
+            <Info size={15} color={tc.sesiDibukaFg} />
+            <Text style={s.infoNoticeText}>
+              {tx(
+                'Pindah kelas hanya berlaku bagi anggota terdaftar ke kelas lain pada mata kuliah yang sama.',
+                'Transfers only apply to enrolled members moving to another class in the same course.',
+              )}
+            </Text>
+          </View>
 
-        {/* Banner Catatan: Jadwal dan sesi tidak ikut pindah */}
-        <View style={styles.infoNotice}>
-          <Info size={16} color={themeColors.sesiDibukaFg} />
-          <Text style={styles.infoNoticeText}>{t('moveNotice')}</Text>
-        </View>
+          {/* 2 Dropdown Filter (Mata Kuliah & Kelas Asal) + Cari + Peran */}
+          <View style={s.filterCard}>
+            <DropdownSelect
+              label={tx('Mata Kuliah', 'Course')}
+              value={filterMk}
+              options={filterMkOptions}
+              onSelect={handlePilihMk}
+            />
 
-        {keanggotaanLab.length === 0 ? (
-          <EmptyState
-            judul={t('noMembersTitle')}
-            pesan={t('noMembersDesc')}
-          />
-        ) : (
-          <>
-            {/* Filter Lab Asal */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{t('sourceLabLabel')}</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipRow}
-              >
-                <FilterChip
-                  label={t('allLabsFilter')}
-                  aktif={filterLabId === 'ALL'}
-                  onPress={() => setFilterLabId('ALL')}
-                />
-                {labs.map((l) => (
-                  <FilterChip
-                    key={l.id}
-                    label={l.nama}
-                    aktif={filterLabId === l.id}
-                    onPress={() => setFilterLabId(l.id)}
-                  />
-                ))}
-              </ScrollView>
+            <DropdownSelect
+              label={tx('Kelas Asal', 'Source Class')}
+              value={filterKelasId}
+              options={filterKelasOptions}
+              onSelect={setFilterKelasId}
+            />
+
+            <View style={s.searchWrap}>
+              <Search size={15} color={tc.textMuted} />
+              <TextInput
+                value={queryCari}
+                onChangeText={setQueryCari}
+                placeholder={tx(
+                  'Cari nama atau NIM…',
+                  'Search name or NIM…',
+                )}
+                placeholderTextColor={tc.textMuted}
+                style={s.searchInput}
+              />
             </View>
 
-            {/* Daftar Anggota */}
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>{t('selectMemberLabel')}</Text>
-              <View style={styles.list}>
-                {daftarAnggota.map((item) => {
-                  const user = userMap.get(item.uid);
-                  const labAsal = labMap.get(item.labId);
-                  const aktif = selectedKeanggotaan?.id === item.id;
-                  return (
+            <View style={s.roleFilterRow}>
+              <FilterChip
+                label={tx('Praktikan', 'Students')}
+                aktif={filterPeran === 'praktikan'}
+                onPress={() => setFilterPeran('praktikan')}
+              />
+              <FilterChip
+                label={tx('Asprak', 'Assistants')}
+                aktif={filterPeran === 'asprak'}
+                onPress={() => setFilterPeran('asprak')}
+              />
+            </View>
+          </View>
+
+          {daftarAnggota.length === 0 ? (
+            <EmptyState
+              judul={tx('Tidak ada anggota terdaftar', 'No enrolled members')}
+              pesan={tx(
+                'Belum ada anggota terdaftar yang sesuai dengan filter mata kuliah dan kelas asal.',
+                'No enrolled members match the selected course and class filter.',
+              )}
+            />
+          ) : (
+            <View style={s.list}>
+              {daftarAnggota.map((item) => {
+                const user = userMap.get(item.uid);
+                const kelasAsal = kelasMap.get(item.labId);
+                const nama = user?.nama ?? item.uid;
+                return (
+                  <View key={item.id} style={s.memberCard}>
+                    <View style={s.avatar}>
+                      <Text style={s.avatarText}>{inisialNama(nama)}</Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text style={s.memberName} numberOfLines={1}>
+                        {nama}
+                      </Text>
+                      <Text style={s.memberMeta} numberOfLines={1}>
+                        {user?.nim || user?.email || '-'}
+                      </Text>
+                      <Text style={s.memberClass} numberOfLines={1}>
+                        {kelasAsal?.namaKelas ?? item.labId}
+                      </Text>
+                    </View>
+
                     <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      onPress={() => handlePilihAnggota(item)}
-                      style={({ pressed }) => [
-                        styles.memberCard,
-                        aktif && styles.memberCardActive,
-                        pressed && styles.pressed,
-                      ]}
+                      onPress={() => bukaPilihTujuan(item)}
+                      style={({ pressed }) => [s.moveBtn, pressed && s.pressed]}
                     >
-                      <View style={styles.memberCopy}>
-                        <Text style={styles.memberName}>
-                          {user?.nama ?? item.uid}
-                        </Text>
-                        <Text style={styles.memberMeta}>
-                          {user?.nim ? `${user.nim} · ` : ''}
-                          {item.peran === 'asprak'
-                            ? t('roleAsprak')
-                            : t('rolePraktikan')}
-                        </Text>
-                        <Text style={styles.memberLab}>
-                          {t('currentLabBadge', {
-                            lab: labAsal?.nama ?? item.labId,
-                          })}
-                        </Text>
-                      </View>
-                      {aktif ? (
-                        <CheckCircle2
-                          size={20}
-                          color={themeColors.sesiDibukaFg}
-                        />
-                      ) : null}
+                      <ArrowLeftRight size={13} color={tc.onPrimary} />
+                      <Text style={s.moveBtnText}>{tx('Pindah', 'Move')}</Text>
                     </Pressable>
-                  );
-                })}
-              </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Dialog Pilih Kelas Tujuan (Khusus Mata Kuliah yang Sama) */}
+      <Modal
+        visible={Boolean(selectedItem) && !confirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedItem(null)}
+      >
+        <Pressable
+          style={s.centerOverlay}
+          onPress={() => setSelectedItem(null)}
+        >
+          <Pressable
+            style={s.centerDialog}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={s.dialogTitle}>
+              {tx('Pilih Kelas Tujuan', 'Select Destination Class')}
+            </Text>
+
+            <View style={s.summaryBox}>
+              <Text style={s.memberName}>{namaTerpilih}</Text>
+              <Text style={s.memberMeta}>
+                {tx('Kelas asal:', 'Current class:')}{' '}
+                <Text
+                  style={{ fontFamily: fontFamily.bold, color: tc.textPrimary }}
+                >
+                  {namaAsal}
+                </Text>
+              </Text>
             </View>
 
-            {/* Pilih Lab Tujuan & Tombol Pindah */}
-            {selectedKeanggotaan ? (
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>{t('destLabLabel')}</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chipRow}
-                >
-                  {labTujuanTersedia.map((l) => (
-                    <FilterChip
-                      key={l.id}
-                      label={
-                        l.mataKuliah ? `${l.nama} (${l.mataKuliah})` : l.nama
-                      }
-                      aktif={tujuanLabId === l.id}
-                      onPress={() => setTujuanLabId(l.id)}
-                    />
-                  ))}
-                </ScrollView>
+            {tujuanOptions.length === 0 ? (
+              <Text style={s.emptyText}>
+                {tx(
+                  `Belum ada kelas ${klsAsalObj?.mataKuliah ?? ''} lainnya. Buat kelas ${klsAsalObj?.mataKuliah ?? ''} baru terlebih dahulu.`,
+                  `No other ${klsAsalObj?.mataKuliah ?? ''} classes available. Create another class in this course first.`,
+                )}
+              </Text>
+            ) : (
+              <DropdownSelect
+                label={tx(
+                  `Kelas Tujuan (${klsAsalObj?.mataKuliah ?? ''})`,
+                  `Destination Class (${klsAsalObj?.mataKuliah ?? ''})`,
+                )}
+                value={tujuanKelasId}
+                options={tujuanOptions}
+                onSelect={setTujuanKelasId}
+              />
+            )}
 
-                <Tombol
-                  variant="primer"
-                  disabled={!tujuanLabId || memindahkan}
-                  icon={<ArrowLeftRight size={16} color={themeColors.onPrimary} />}
-                  onPress={() => setKonfirmasiVisible(true)}
-                >
-                  {t('moveBtn')}
-                </Tombol>
-              </View>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
+            <View style={s.dialogActions}>
+              <Pressable
+                onPress={() => setSelectedItem(null)}
+                style={s.cancelBtn}
+              >
+                <Text style={s.cancelBtnText}>{tx('Batal', 'Cancel')}</Text>
+              </Pressable>
+              <Pressable
+                disabled={!tujuanKelasId}
+                onPress={() => setConfirmOpen(true)}
+                style={[s.confirmBtn, !tujuanKelasId && { opacity: 0.45 }]}
+              >
+                <Text style={s.confirmBtnText}>
+                  {tx('Lanjut Pindah', 'Continue')}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
-      <ConfirmSheet
-        visible={konfirmasiVisible}
-        title={t('moveConfirmTitle')}
-        body={t('moveConfirmBody')}
+      <ConfirmDialogModal
+        visible={confirmOpen}
+        tone="confirm"
         loading={memindahkan}
-        confirmLabel={t('moveConfirmYes')}
-        summary={[
-          { label: t('selectMemberLabel'), value: namaTerpilih },
-          { label: t('sourceLabLabel'), value: namaLabAsal },
-          { label: t('destLabLabel'), value: namaLabTujuan },
-        ]}
-        onConfirm={handleKonfirmasiPindah}
-        onClose={() => {
-          if (!memindahkan) setKonfirmasiVisible(false);
-        }}
+        title={tx('Konfirmasi Pindah Kelas?', 'Confirm Class Transfer?')}
+        message={tx(
+          `Pindahkan ${namaTerpilih} dari ${namaAsal} ke ${namaTujuan}? Jadwal dan sesi tidak ikut berubah.`,
+          `Move ${namaTerpilih} from ${namaAsal} to ${namaTujuan}? Schedules and sessions remain unchanged.`,
+        )}
+        confirmLabel={tx('Ya, Pindahkan', 'Yes, Transfer')}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => void eksekusiPindah()}
       />
     </View>
   );
@@ -331,126 +461,199 @@ export default function PindahAnggotaScreen() {
 
 const buatGaya = (w: ThemeColors) =>
   StyleSheet.create({
-    root: {
-      flex: 1,
-      backgroundColor: w.background,
-    },
-    header: {
-      minHeight: 64,
-      paddingHorizontal: layout.screenPadding,
-      paddingVertical: spacing.s2,
+    root: { flex: 1, backgroundColor: w.background },
+    topBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.s3,
-      borderBottomWidth: 1,
-      borderBottomColor: w.border,
+      justifyContent: 'space-between',
+      paddingHorizontal: layout.screenPadding,
+      paddingVertical: spacing.s3,
     },
     backBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: 13,
+      width: 44,
+      height: 44,
+      borderRadius: radius.pill,
       borderWidth: 1,
       borderColor: w.border,
       backgroundColor: w.surface,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    pressed: { opacity: 0.78 },
-    headerCopy: { flex: 1 },
-    kicker: {
-      ...type.micro,
-      color: w.textMuted,
-      letterSpacing: 1.1,
-    },
-    title: {
-      ...type.h2,
+    topBarTitle: {
+      ...tipe.h2,
+      fontSize: 18,
       color: w.textPrimary,
+      flex: 1,
+      textAlign: 'center',
     },
     content: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: 540,
       paddingHorizontal: layout.screenPadding,
-      paddingTop: spacing.s4,
-      gap: spacing.s4,
-    },
-    subtitle: {
-      ...type.caption,
-      color: w.textSecondary,
-      lineHeight: 19,
+      paddingTop: spacing.s2,
+      gap: 14,
     },
     infoNotice: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: spacing.s2,
-      padding: spacing.s3,
-      borderRadius: radius.button,
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: 16,
+      backgroundColor: w.sesiDibukaBg,
       borderWidth: 1,
       borderColor: w.radiusInsideBorder,
-      backgroundColor: w.primarySoft,
     },
     infoNoticeText: {
-      ...type.caption,
+      ...tipe.caption,
       color: w.sesiDibukaFg,
       flex: 1,
       lineHeight: 18,
     },
-    section: {
-      gap: spacing.s2,
+    filterCard: {
+      backgroundColor: w.surface,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: w.border,
+      padding: 14,
+      gap: 10,
     },
-    sectionLabel: {
-      ...type.micro,
-      fontFamily: fontFamily.bold,
-      color: w.textMuted,
-      letterSpacing: 1,
+    searchWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      height: 44,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: w.border,
+      backgroundColor: w.surfaceMuted,
+      paddingHorizontal: 12,
     },
-    chipRow: {
-      gap: spacing.s2,
+    searchInput: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 13.5,
+      fontFamily: fontFamily.medium,
+      color: w.textPrimary,
     },
-    list: {
-      gap: spacing.s2,
+    roleFilterRow: {
+      flexDirection: 'row',
+      gap: 8,
+      flexWrap: 'wrap',
     },
+    list: { gap: 10 },
     memberCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.s3,
-      padding: spacing.s3 + 2,
-      borderRadius: radius.card,
+      gap: 12,
+      padding: 14,
+      borderRadius: 18,
+      backgroundColor: w.surface,
       borderWidth: 1,
       borderColor: w.border,
-      backgroundColor: w.surface,
     },
-    memberCardActive: {
-      borderColor: w.primaryPressed,
-      backgroundColor: w.primarySoft,
+    avatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: w.graphite,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    memberCopy: {
-      flex: 1,
-      gap: 2,
+    avatarText: {
+      fontSize: 13,
+      fontFamily: fontFamily.bold,
+      color: w.primary,
     },
     memberName: {
-      ...type.bodyStrong,
+      fontSize: 14.5,
       fontFamily: fontFamily.bold,
       color: w.textPrimary,
     },
     memberMeta: {
-      ...type.caption,
+      fontSize: 12,
+      fontFamily: fontFamily.medium,
       color: w.textSecondary,
     },
-    memberLab: {
-      ...type.micro,
-      fontFamily: fontFamily.semibold,
-      color: w.textMuted,
+    memberClass: {
+      fontSize: 12,
+      fontFamily: fontFamily.bold,
+      color: w.sesiDibukaFg,
     },
-    card: {
-      padding: spacing.s4,
-      borderRadius: radius.card,
+    moveBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 13,
+      paddingVertical: 9,
+      borderRadius: radius.pill,
+      backgroundColor: w.primary,
+    },
+    moveBtnText: {
+      fontSize: 12,
+      fontFamily: fontFamily.bold,
+      color: w.onPrimary,
+    },
+    centerOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(15, 23, 20, 0.6)',
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 20,
+    },
+    centerDialog: {
+      width: '100%',
+      maxWidth: 420,
+      backgroundColor: w.surface,
+      borderRadius: 24,
       borderWidth: 1,
       borderColor: w.border,
-      backgroundColor: w.surface,
-      gap: spacing.s3,
+      padding: 20,
+      gap: 14,
     },
-    sectionTitle: {
-      ...type.bodyStrong,
+    dialogTitle: {
+      fontSize: 17,
+      fontFamily: fontFamily.extrabold,
+      color: w.textPrimary,
+    },
+    summaryBox: {
+      backgroundColor: w.surfaceMuted,
+      borderRadius: 14,
+      padding: 12,
+      gap: 4,
+    },
+    emptyText: {
+      ...tipe.caption,
+      color: w.textMuted,
+      textAlign: 'center',
+      paddingVertical: 10,
+    },
+    dialogActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+    cancelBtn: {
+      flex: 1,
+      height: 46,
+      borderRadius: radius.pill,
+      backgroundColor: w.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelBtnText: {
+      fontSize: 14,
       fontFamily: fontFamily.bold,
       color: w.textPrimary,
     },
+    confirmBtn: {
+      flex: 1.3,
+      height: 46,
+      borderRadius: radius.pill,
+      backgroundColor: w.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    confirmBtnText: {
+      fontSize: 14,
+      fontFamily: fontFamily.bold,
+      color: w.onPrimary,
+    },
+    pressed: { opacity: 0.8 },
   });

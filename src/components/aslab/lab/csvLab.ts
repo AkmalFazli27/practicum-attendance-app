@@ -8,13 +8,12 @@ export type JenisTemplateCsv = 'lab' | 'praktikan' | 'asprak';
 
 export const HEADER_CSV: Record<JenisTemplateCsv, string[]> = {
   lab: [
-    'nama',
-    'alamat',
-    'lat',
-    'lng',
-    'radius',
-    'graceMenit',
-    'dendaNominal',
+    'kode_kelas',
+    'ruangan_lab',
+    'hari',
+    'jam_mulai',
+    'jam_selesai',
+    'tanggal_mulai',
   ],
   praktikan: ['nim', 'email', 'nama'],
   asprak: ['nim', 'email', 'nama'],
@@ -22,9 +21,9 @@ export const HEADER_CSV: Record<JenisTemplateCsv, string[]> = {
 
 const KONTEN_TEMPLATE: Record<JenisTemplateCsv, string> = {
   lab: [
-    'nama,alamat,lat,lng,radius,graceMenit,dendaNominal',
-    '"Lab Basis Data A","Gedung E FSM UNDIP Lantai 2",-7.0490375,110.441484,100,15,5000',
-    '"Lab Basis Data B","Gedung E FSM UNDIP Lantai 3",-7.04912,110.44162,120,10,5000',
+    'kode_kelas,ruangan_lab,hari,jam_mulai,jam_selesai,tanggal_mulai',
+    'B1,Lab B,Jumat,09:40,11:40,2026-12-04',
+    'B2,Lab B,Jumat,13:00,15:00,2026-12-04',
   ].join('\n'),
   praktikan: [
     'nim,email,nama',
@@ -39,7 +38,7 @@ const KONTEN_TEMPLATE: Record<JenisTemplateCsv, string> = {
 };
 
 const NAMA_FILE_TEMPLATE: Record<JenisTemplateCsv, string> = {
-  lab: 'template-bulk-lab-tapin.csv',
+  lab: 'template-bulk-kelas-tapin.csv',
   praktikan: 'template-bulk-praktikan-tapin.csv',
   asprak: 'template-bulk-asprak-tapin.csv',
 };
@@ -115,6 +114,25 @@ function normalisasiHeader(h: string): string {
 }
 
 const ALIAS_HEADER: Record<string, string> = {
+  kode_kelas: 'kode_kelas',
+  kodekelas: 'kode_kelas',
+  kelas: 'kode_kelas',
+  ruangan_lab: 'ruangan_lab',
+  ruanganlab: 'ruangan_lab',
+  ruang: 'ruangan_lab',
+  ruangan: 'ruangan_lab',
+  lab: 'ruangan_lab',
+  hari: 'hari',
+  day: 'hari',
+  jam_mulai: 'jam_mulai',
+  jammulai: 'jam_mulai',
+  mulai: 'jam_mulai',
+  jam_selesai: 'jam_selesai',
+  jamselesai: 'jam_selesai',
+  selesai: 'jam_selesai',
+  tanggal_mulai: 'tanggal_mulai',
+  tanggalmulai: 'tanggal_mulai',
+  tanggal: 'tanggal_mulai',
   nama: 'nama',
   name: 'nama',
   nama_lab: 'nama',
@@ -196,7 +214,14 @@ export async function pilihDanBacaCsv(
     const fields = (parsed.meta.fields ?? []).map((f) => f.trim());
     const requiredCols =
       jenis === 'lab'
-        ? ['nama', 'alamat', 'lat', 'lng', 'radius']
+        ? [
+            'kode_kelas',
+            'ruangan_lab',
+            'hari',
+            'jam_mulai',
+            'jam_selesai',
+            'tanggal_mulai',
+          ]
         : [];
 
     if (jenis === 'lab') {

@@ -7,11 +7,9 @@ import {
   Building2,
   CalendarClock,
   Layers,
-  MapPin,
 } from 'lucide-react-native';
 
 import { useAslabStore } from '@/components/aslab/lab/aslabStore';
-import { Tombol } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import {
@@ -125,14 +123,6 @@ export default function LabAslabScreen() {
             );
           })}
         </View>
-
-        <Tombol
-          variant="sekunder"
-          icon={<MapPin size={16} color={tc.textPrimary} />}
-          onPress={() => router.push('/peta' as any)}
-        >
-          {tx('Peta Lokasi Lab', 'Lab Map')}
-        </Tombol>
       </ScrollView>
     </View>
   );

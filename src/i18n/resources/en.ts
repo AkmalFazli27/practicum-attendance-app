@@ -513,6 +513,7 @@ const en: TranslationResources = {
     runningSessionsLabel: 'Running sessions',
     activityTitle: 'Lab Activity',
     liveBadge: 'Live',
+    noRunningClass: 'No class currently in progress',
     noLabsTitle: 'No labs yet',
     noLabsBody: 'Laboratories will appear here.',
     statusOngoing: 'Ongoing',

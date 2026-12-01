@@ -6,7 +6,6 @@ import {
   ChevronRight,
   LogOut,
   Settings,
-  ShieldCheck,
 } from 'lucide-react-native';
 
 import { Tombol, useToast } from '@/components/ui';
@@ -157,22 +156,9 @@ export default function ProfilAslabScreen() {
             >
               {isEn ? 'Role' : 'Role'}
             </Text>
-            <View
-              style={[
-                styles.roleInlineBadge,
-                { backgroundColor: themeColors.sesiDibukaBg },
-              ]}
-            >
-              <ShieldCheck size={14} color={themeColors.sesiDibukaFg} />
-              <Text
-                style={[
-                  styles.roleBadgeText,
-                  { color: themeColors.sesiDibukaFg },
-                ]}
-              >
-                {labelPeran}
-              </Text>
-            </View>
+            <Text style={[styles.rowValue, { color: themeColors.textPrimary }]}>
+              {labelPeran}
+            </Text>
           </View>
         </View>
 

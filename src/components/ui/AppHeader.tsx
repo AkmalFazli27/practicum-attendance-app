@@ -194,6 +194,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     justifyContent: 'center',
+    zIndex: 10,
   },
   inner: {
     height: layout.headerHeight,
