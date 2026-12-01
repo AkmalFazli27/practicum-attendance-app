@@ -24,8 +24,8 @@ export type JenisNotifikasi =
   | 'TAGIHAN_BARU'
   | 'PEMBAYARAN_BERHASIL'
   | 'PEMBAYARAN_GAGAL'
-  | 'DENDA_ASLAB'
-  | 'UANG_MASUK_ASLAB';
+  | 'DENDA_MASUK'
+  | 'UANG_MASUK';
 
 type Pesan = {
   title: string;
@@ -240,7 +240,7 @@ export async function notifyAslabTagihanBaru(
       title: `Denda ${info.namaPraktikan}`,
       body: `${info.namaPraktikan}${labelKelas} terlambat ${tagihan.menitTerlambat} menit · ${rupiah(tagihan.nominal)}.`,
       data: {
-        jenis: 'DENDA_ASLAB',
+        jenis: 'DENDA_MASUK',
         sesiId: tagihan.sesiId,
         tagihanId: tagihan.id,
       },

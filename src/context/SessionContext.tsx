@@ -2079,6 +2079,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (hasilTx.ok && tagihanBaru.nilai) {
         const t = tagihanBaru.nilai;
         const notifOk = await aman(() => notifyTagihanBaru(t));
+        // Notif ke Aslab dikirim server (praktikan tidak boleh membaca token Aslab).
+        void panggilServerBayar('/notifikasi/denda-baru', { tagihanId: t.id });
         return { ...hasilTx, notifGagal: !notifOk };
       }
       return hasilTx;

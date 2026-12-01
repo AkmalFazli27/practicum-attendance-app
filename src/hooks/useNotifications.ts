@@ -14,7 +14,6 @@ import {
   getPresentedNotificationsAsync,
   IosAuthorizationStatus,
   requestPermissionsAsync,
-  scheduleNotificationAsync,
   setNotificationChannelAsync,
   setNotificationHandler,
   type Notification,
@@ -34,9 +33,9 @@ export type JenisNotifikasiRiwayat =
   | 'TAGIHAN_BARU'
   | 'PEMBAYARAN_BERHASIL'
   | 'PEMBAYARAN_GAGAL'
-  | 'DENDA_ASLAB'
-  | 'UANG_MASUK_ASLAB'
-  | 'AKSI_SESI';
+  | 'AKSI_SESI'
+  | 'DENDA_MASUK'
+  | 'UANG_MASUK';
 
 export interface NotifikasiRiwayatItem {
   id: string;
@@ -67,9 +66,9 @@ const JENIS_VALID: readonly JenisNotifikasiRiwayat[] = [
   'TAGIHAN_BARU',
   'PEMBAYARAN_BERHASIL',
   'PEMBAYARAN_GAGAL',
-  'DENDA_ASLAB',
-  'UANG_MASUK_ASLAB',
   'AKSI_SESI',
+  'DENDA_MASUK',
+  'UANG_MASUK',
 ];
 
 const keyRiwayat = (uid: string) => `@tapin_notif_history_${uid}`;
@@ -89,7 +88,7 @@ function kabariRiwayatBerubah() {
   listenersRiwayat.forEach((cb) => {
     try {
       cb();
-    } catch {}
+    } catch { }
   });
 }
 
@@ -142,10 +141,10 @@ export function tujuanNotifikasi(
   peran: Peran,
 ): TujuanNotifikasi {
   if (peran === 'aslab') {
-    if (item.jenis === 'UANG_MASUK_ASLAB' || item.orderId) {
+    if (item.jenis === 'UANG_MASUK' || item.orderId) {
       return { pathname: '/(aslab)/log-transaksi' };
     }
-    if (item.jenis === 'DENDA_ASLAB' || item.tagihanId) {
+    if (item.jenis === 'DENDA_MASUK' || item.tagihanId) {
       return { pathname: '/(aslab)/(tabs)/denda' };
     }
   }
@@ -460,7 +459,7 @@ export function useNotifications(): void {
     handledResponseIdRef.current = null;
     warnedDeniedUidRef.current = null;
     if (Platform.OS !== 'web') {
-      void dismissAllNotificationsAsync().catch(() => {});
+      void dismissAllNotificationsAsync().catch(() => { });
     }
   }, [currentUser]);
 
@@ -592,7 +591,7 @@ export function useNotifications(): void {
           arahkanKeTujuan(lastResponse);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     const subReceived = addNotificationReceivedListener((notification) => {
       void simpanRiwayatNotifikasi(uid, ubahKeItemRiwayat(notification));
@@ -669,7 +668,7 @@ export function useNotifications(): void {
           judul,
           pesan,
           waktu: tg.dibuatPada || new Date().toISOString(),
-          jenis: 'DENDA_ASLAB',
+          jenis: 'DENDA_MASUK',
           sesiId: tg.sesiId,
           tagihanId: tg.id,
           dibaca: false,
@@ -677,21 +676,6 @@ export function useNotifications(): void {
 
         if (!isInit) {
           showToast(`${judul} · ${pesan}`);
-          if (Platform.OS !== 'web') {
-            void scheduleNotificationAsync({
-              content: {
-                title: judul,
-                body: pesan,
-                sound: 'default',
-                data: {
-                  jenis: 'DENDA_ASLAB',
-                  sesiId: tg.sesiId,
-                  tagihanId: tg.id,
-                },
-              },
-              trigger: null,
-            }).catch(() => {});
-          }
         }
       }
 
@@ -720,7 +704,7 @@ export function useNotifications(): void {
           judul,
           pesan,
           waktu: p.diperbaruiPada || p.dibuatPada || new Date().toISOString(),
-          jenis: 'UANG_MASUK_ASLAB',
+          jenis: 'UANG_MASUK',
           tagihanId: p.tagihanId,
           orderId: p.id,
           dibaca: false,

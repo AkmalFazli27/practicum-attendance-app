@@ -258,20 +258,20 @@ export default function NotifikasiScreen() {
                       styles.notifIconTile,
                       {
                         backgroundColor:
-                          item.jenis === 'UANG_MASUK_ASLAB'
+                          item.jenis === 'UANG_MASUK'
                             ? themeColors.pembayaranSuccessBg
-                            : item.jenis === 'DENDA_ASLAB'
+                            : item.jenis === 'DENDA_MASUK'
                               ? themeColors.pembayaranFailedBg
                               : themeColors.primarySoft,
                       },
                     ]}
                   >
-                    {item.jenis === 'UANG_MASUK_ASLAB' ? (
+                    {item.jenis === 'UANG_MASUK' ? (
                       <ArrowDownLeft
                         size={18}
                         color={themeColors.pembayaranSuccessFg}
                       />
-                    ) : item.jenis === 'DENDA_ASLAB' ? (
+                    ) : item.jenis === 'DENDA_MASUK' ? (
                       <AlertCircle
                         size={18}
                         color={themeColors.pembayaranFailedFg}
