@@ -520,7 +520,10 @@ export default function KelolaKelasScreen() {
       <View style={s.topBar}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(aslab)/(tabs)/lab' as any);
+          }}
           style={({ pressed }) => [s.backBtn, pressed && s.pressed]}
         >
           <ArrowLeft size={20} color={tc.textPrimary} />

@@ -35,6 +35,7 @@ import {
   type ItemReviewTampil,
 } from '@/components/aslab/lab/ImportReviewList';
 import {
+  cariBentrokJadwalKelasRutin,
   DAFTAR_HARI_EN,
   DAFTAR_HARI_ID,
   HARI_AKTIF_KAMPUS,
@@ -170,9 +171,9 @@ function ProgresLangkah({
 
 /**
  * Wizard Pembuatan Kelas Praktikum Baru:
- * 1. Plotting Asprak (Default Manual 2 Asprak + tab opsional Impor CSV sesuai SRS FR-30)
- * 2. Plotting Praktikan (Pilih Manual atau Impor Bulk CSV langsung di dalam alur kelas!)
- * 3. Mata Kuliah (Dropdown), Kode Kelas (Manual), & Hari Praktikum (Dropdown!) + Jam Rutin
+ * 1. Mata Kuliah (Dropdown), Kode Kelas (Manual), & Hari Praktikum (Dropdown!) + Jam Rutin
+ * 2. Plotting Asprak (Wajib 2 Asprak, Manual atau Impor CSV sesuai SRS FR-30)
+ * 3. Plotting Praktikan (Pilih Manual atau Impor Bulk CSV — otomatis kunci yg sudah terdaftar di MK ini)
  * 4. Pilih Ruangan Lab (Dropdown) & Ringkasan + Auto-generate Sesi Pertemuan 1..N
  */
 export default function FormKelasScreen() {
@@ -189,7 +190,9 @@ export default function FormKelasScreen() {
   const {
     ruanganLabs,
     mataKuliahList,
+    kelasList,
     keanggotaanAll,
+    sesiAll,
     buatKelasBaru,
   } = useAslabStore();
 
@@ -245,19 +248,24 @@ export default function FormKelasScreen() {
   const [ruangId, setRuangId] = useState('');
   const [galat, setGalat] = useState<string | null>(null);
   const [menyimpan, setMenyimpan] = useState(false);
-  const initRef = useRef(false);
+  const initMkRef = useRef(false);
+  const initRuangRef = useRef(false);
+  const menyimpanRef = useRef(false);
 
   useEffect(() => {
-    if (initRef.current) return;
-    initRef.current = true;
-    if (initialMkParam) {
-      setSelectedMkVal(initialMkParam);
-      setMataKuliah(initialMkParam);
-    } else if (mataKuliahList[0]) {
-      setSelectedMkVal(mataKuliahList[0].nama);
-      setMataKuliah(mataKuliahList[0].nama);
+    if (!initMkRef.current) {
+      if (initialMkParam) {
+        initMkRef.current = true;
+        setSelectedMkVal(initialMkParam);
+        setMataKuliah(initialMkParam);
+      } else if (mataKuliahList[0]) {
+        initMkRef.current = true;
+        setSelectedMkVal(mataKuliahList[0].nama);
+        setMataKuliah(mataKuliahList[0].nama);
+      }
     }
-    if (ruanganLabs[0]) {
+    if (!initRuangRef.current && ruanganLabs[0]) {
+      initRuangRef.current = true;
       setRuangId(ruanganLabs[0].id);
     }
   }, [initialMkParam, mataKuliahList, ruanganLabs]);
@@ -298,14 +306,63 @@ export default function FormKelasScreen() {
     [isEn],
   );
 
+  const bentrokPerRuang = useMemo(() => {
+    const map = new Map<
+      string,
+      ReturnType<typeof cariBentrokJadwalKelasRutin>
+    >();
+    if (
+      !RE_JAM.test(jamMulai.trim()) ||
+      !RE_JAM.test(jamSelesai.trim()) ||
+      !RE_YMD.test(tanggalMulai.trim())
+    ) {
+      return map;
+    }
+    for (const r of ruanganLabs) {
+      map.set(
+        r.id,
+        cariBentrokJadwalKelasRutin(sesiAll, {
+          ruanganLabId: r.id,
+          ruanganLabNama: r.nama,
+          hariRutin,
+          jamMulai: jamMulai.trim(),
+          jamSelesai: jamSelesai.trim(),
+          tanggalMulai: tanggalMulai.trim(),
+          jumlahPertemuan: jmlPertemuan,
+        }),
+      );
+    }
+    return map;
+  }, [
+    ruanganLabs,
+    sesiAll,
+    hariRutin,
+    jamMulai,
+    jamSelesai,
+    tanggalMulai,
+    jmlPertemuan,
+  ]);
+
+  const bentrokRuangAktif = activeRuang
+    ? (bentrokPerRuang.get(activeRuang.id) ?? null)
+    : null;
+
   const ruangOptions = useMemo<DropdownOption[]>(
     () =>
-      ruanganLabs.map((r) => ({
-        label: r.nama,
-        value: r.id,
-        subtitle: `${r.alamat} · Radius ${r.radius} m`,
-      })),
-    [ruanganLabs],
+      ruanganLabs.map((r) => {
+        const b = bentrokPerRuang.get(r.id);
+        return {
+          label: r.nama,
+          value: r.id,
+          subtitle: b
+            ? tx(
+                `Bentrok (${b.jumlahBentrok} sesi) · dipakai ${b.bentrok.namaPraktikum} ${b.bentrok.kelas}`,
+                `Conflict (${b.jumlahBentrok} sessions) · used by ${b.bentrok.namaPraktikum} ${b.bentrok.kelas}`,
+              )
+            : `${r.alamat} · Radius ${r.radius} m`,
+        };
+      }),
+    [ruanganLabs, bentrokPerRuang, isEn],
   );
 
   // Dummy target lab sementara untuk evaluasi konflik mata kuliah pada baris CSV
@@ -409,6 +466,92 @@ export default function FormKelasScreen() {
     }
   };
 
+  // Cek alasan kunci untuk Praktikan & Asprak pada mata kuliah yang dipilih di Langkah 1
+  const alasanKunciPraktikan = useCallback(
+    (u: User): string | null => {
+      const mk = mataKuliah.trim().toLowerCase();
+      if (!mk) return null;
+      const keanggotaanDiMk = keanggotaanAll.find(
+        (k) =>
+          k.uid === u.id &&
+          k.peran === 'praktikan' &&
+          k.mataKuliah.trim().toLowerCase() === mk,
+      );
+      if (keanggotaanDiMk) {
+        const kelasLain = kelasList.find((c) => c.id === keanggotaanDiMk.labId);
+        const labelKelas = kelasLain?.kodeKelas || kelasLain?.namaKelas;
+        return labelKelas
+          ? tx(`Terdaftar · ${labelKelas}`, `In ${labelKelas}`)
+          : tx('Sudah terdaftar', 'Already enrolled');
+      }
+      const nimBersih = (u.nim ?? '').trim();
+      const uidSama = new Set(
+        users
+          .filter(
+            (x) =>
+              x.id === u.id ||
+              (nimBersih && (x.nim ?? '').trim() === nimBersih),
+          )
+          .map((x) => x.id),
+      );
+      const konflikAsprak = keanggotaanAll.some(
+        (k) =>
+          uidSama.has(k.uid) &&
+          k.peran === 'asprak' &&
+          k.mataKuliah.trim().toLowerCase() === mk,
+      );
+      if (konflikAsprak) {
+        return tx('Asprak MK ini', 'Asprak in course');
+      }
+      return null;
+    },
+    [mataKuliah, keanggotaanAll, kelasList, users, isEn],
+  );
+
+  const alasanKunciAsprak = useCallback(
+    (u: User): string | null => {
+      const mk = mataKuliah.trim().toLowerCase();
+      if (!mk) return null;
+      const nimBersih = (u.nim ?? '').trim();
+      const uidSama = new Set(
+        users
+          .filter(
+            (x) =>
+              x.id === u.id ||
+              (nimBersih && (x.nim ?? '').trim() === nimBersih),
+          )
+          .map((x) => x.id),
+      );
+      const konflikPraktikan = keanggotaanAll.some(
+        (k) =>
+          uidSama.has(k.uid) &&
+          k.peran === 'praktikan' &&
+          k.mataKuliah.trim().toLowerCase() === mk,
+      );
+      if (konflikPraktikan) {
+        return tx('Praktikan MK ini', 'Student in course');
+      }
+      return null;
+    },
+    [mataKuliah, keanggotaanAll, users, isEn],
+  );
+
+  // Bila mata kuliah berubah, bersihkan pilihan Asprak/Praktikan yang konflik pada MK baru
+  useEffect(() => {
+    setSelectedPraktikanIds((prev) =>
+      prev.filter((id) => {
+        const u = poolPraktikan.find((x) => x.id === id);
+        return u ? !alasanKunciPraktikan(u) : false;
+      }),
+    );
+    setSelectedAsprakIds((prev) =>
+      prev.filter((id) => {
+        const u = poolAsprak.find((x) => x.id === id);
+        return u ? !alasanKunciAsprak(u) : false;
+      }),
+    );
+  }, [mataKuliah, poolPraktikan, poolAsprak, alasanKunciPraktikan, alasanKunciAsprak]);
+
   const terapkanCsvKePilihan = (jenis: 'praktikan' | 'asprak') => {
     const rows = jenis === 'praktikan' ? csvPraktikanRows : csvAsprakRows;
     const validIds: string[] = [];
@@ -423,7 +566,13 @@ export default function FormKelasScreen() {
         keanggotaanAll,
       );
       if (ev.status === 'valid' && ev.matchedUser) {
-        validIds.push(ev.matchedUser.id);
+        const terkunci =
+          jenis === 'praktikan'
+            ? Boolean(alasanKunciPraktikan(ev.matchedUser))
+            : Boolean(alasanKunciAsprak(ev.matchedUser));
+        if (!terkunci) {
+          validIds.push(ev.matchedUser.id);
+        }
       }
     }
     if (jenis === 'praktikan') {
@@ -453,17 +602,24 @@ export default function FormKelasScreen() {
     }
   };
 
-  // Filter & Paginasi Asprak
+  // Filter & Paginasi Asprak (yang tersedia/belum konflik ditaruh di awal)
   const filteredAsprak = useMemo(() => {
     const q = cariAsprak.trim().toLowerCase();
-    if (!q) return poolAsprak;
-    return poolAsprak.filter(
-      (u) =>
-        u.nama.toLowerCase().includes(q) ||
-        (u.nim ?? '').toLowerCase().includes(q) ||
-        (u.email ?? '').toLowerCase().includes(q),
-    );
-  }, [poolAsprak, cariAsprak]);
+    const dasar = q
+      ? poolAsprak.filter(
+          (u) =>
+            u.nama.toLowerCase().includes(q) ||
+            (u.nim ?? '').toLowerCase().includes(q) ||
+            (u.email ?? '').toLowerCase().includes(q),
+        )
+      : [...poolAsprak];
+    return dasar.sort((a, b) => {
+      const aLocked = Boolean(alasanKunciAsprak(a)) ? 1 : 0;
+      const bLocked = Boolean(alasanKunciAsprak(b)) ? 1 : 0;
+      if (aLocked !== bLocked) return aLocked - bLocked;
+      return a.nama.localeCompare(b.nama);
+    });
+  }, [poolAsprak, cariAsprak, alasanKunciAsprak]);
 
   const totalHalAsprak = Math.max(
     1,
@@ -485,9 +641,10 @@ export default function FormKelasScreen() {
     return set;
   }, [selectedAsprakIds, poolAsprak]);
 
+  // Filter & Paginasi Praktikan: yang BELUM terdaftar selalu tampil di awal, yang terkunci di akhir
   const filteredPraktikan = useMemo(() => {
     const q = cariPraktikan.trim().toLowerCase();
-    return poolPraktikan.filter((u) => {
+    const dasar = poolPraktikan.filter((u) => {
       if (selectedAsprakIds.includes(u.id)) return false;
       if (u.nim?.trim() && asprakNimSet.has(u.nim.trim())) return false;
       if (!q) return true;
@@ -497,7 +654,24 @@ export default function FormKelasScreen() {
         (u.kelas ?? '').toLowerCase().includes(q)
       );
     });
-  }, [poolPraktikan, cariPraktikan, selectedAsprakIds, asprakNimSet]);
+    return dasar.sort((a, b) => {
+      const aLocked = Boolean(alasanKunciPraktikan(a)) ? 1 : 0;
+      const bLocked = Boolean(alasanKunciPraktikan(b)) ? 1 : 0;
+      if (aLocked !== bLocked) return aLocked - bLocked;
+      return a.nama.localeCompare(b.nama);
+    });
+  }, [
+    poolPraktikan,
+    cariPraktikan,
+    selectedAsprakIds,
+    asprakNimSet,
+    alasanKunciPraktikan,
+  ]);
+
+  const jumlahPraktikanTersedia = useMemo(
+    () => filteredPraktikan.filter((p) => !alasanKunciPraktikan(p)).length,
+    [filteredPraktikan, alasanKunciPraktikan],
+  );
 
   const totalHalPraktikan = Math.max(
     1,
@@ -517,18 +691,9 @@ export default function FormKelasScreen() {
     [selectedAsprakIds, poolAsprak],
   );
 
-  const isPraktikanSudahDiMk = (uid: string) => {
-    const mk = mataKuliah.trim().toLowerCase();
-    if (!mk) return false;
-    return keanggotaanAll.some(
-      (k) =>
-        k.uid === uid &&
-        k.peran === 'praktikan' &&
-        k.mataKuliah.trim().toLowerCase() === mk,
-    );
-  };
-
   const toggleAsprak = (u: User) => {
+    if (alasanKunciAsprak(u)) return;
+    setGalat(null);
     setSelectedAsprakIds((prev) => {
       if (prev.includes(u.id)) return prev.filter((id) => id !== u.id);
       if (prev.length >= 2) {
@@ -545,19 +710,38 @@ export default function FormKelasScreen() {
   };
 
   const togglePraktikan = (u: User) => {
+    if (alasanKunciPraktikan(u)) return;
     setSelectedPraktikanIds((prev) =>
       prev.includes(u.id) ? prev.filter((id) => id !== u.id) : [...prev, u.id],
     );
   };
 
-  const validasiLangkah3 = (): string | null => {
-    if (!mataKuliah.trim()) {
+  const validasiLangkah1 = (): string | null => {
+    const mkBersih = mataKuliah.trim();
+    const kodeBersih = kodeKelasManual.trim();
+    if (!mkBersih) {
       return tx('Pilih atau ketik nama mata kuliah.', 'Enter a course name.');
     }
-    if (!kodeKelasManual.trim()) {
+    if (!kodeBersih) {
       return tx(
         'Ketik kode / nama kelas secara manual (mis. B1, B2).',
         'Type the class code manually (e.g. B1, B2).',
+      );
+    }
+    const namaKelasCalon = kodeBersih
+      .toLowerCase()
+      .startsWith(mkBersih.toLowerCase())
+      ? kodeBersih
+      : `${mkBersih} ${kodeBersih}`;
+    const sudahAda = kelasList.some(
+      (k) =>
+        k.namaKelas.trim().toLowerCase() === namaKelasCalon.toLowerCase() &&
+        k.mataKuliah.trim().toLowerCase() === mkBersih.toLowerCase(),
+    );
+    if (sudahAda) {
+      return tx(
+        `Kelas "${namaKelasCalon}" sudah terdaftar. Gunakan kode kelas lain.`,
+        `Class "${namaKelasCalon}" already exists. Use another class code.`,
       );
     }
     if (!RE_JAM.test(jamMulai.trim()) || !RE_JAM.test(jamSelesai.trim())) {
@@ -581,9 +765,26 @@ export default function FormKelasScreen() {
     return null;
   };
 
+  const validasiLangkah2 = (): string | null => {
+    if (selectedAsprakIds.length !== 2) {
+      return tx(
+        'Pilih tepat 2 Asprak pengampu kelas sebelum melanjutkan.',
+        'Select exactly 2 Asprak before continuing.',
+      );
+    }
+    return null;
+  };
+
   const handleLanjut = () => {
-    if (langkah === 3) {
-      const err = validasiLangkah3();
+    if (langkah === 1) {
+      const err = validasiLangkah1();
+      if (err) {
+        setGalat(err);
+        return;
+      }
+    }
+    if (langkah === 2) {
+      const err = validasiLangkah2();
       if (err) {
         setGalat(err);
         return;
@@ -593,18 +794,43 @@ export default function FormKelasScreen() {
     setLangkah((l) => Math.min(4, l + 1) as Langkah);
   };
 
+  const keluarDariForm = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(aslab)/lab/kelola-kelas' as any);
+    }
+  }, [router]);
+
   const handleSimpan = async () => {
-    const err = validasiLangkah3();
-    if (err) {
-      setGalat(err);
-      setLangkah(3);
+    if (menyimpanRef.current) return;
+    const err1 = validasiLangkah1();
+    if (err1) {
+      setGalat(err1);
+      setLangkah(1);
+      return;
+    }
+    const err2 = validasiLangkah2();
+    if (err2) {
+      setGalat(err2);
+      setLangkah(2);
       return;
     }
     if (!activeRuang) {
       setGalat(tx('Pilih ruangan laboratorium.', 'Select a lab room.'));
       return;
     }
+    if (bentrokRuangAktif) {
+      showToast(
+        tx(
+          'Ruangan bentrok dengan jadwal lain. Pilih ruangan lain atau ubah hari/jam.',
+          'Selected room conflicts with another schedule. Choose another room or day/time.',
+        ),
+      );
+      return;
+    }
 
+    menyimpanRef.current = true;
     setMenyimpan(true);
     try {
       const res = await buatKelasBaru(
@@ -625,13 +851,19 @@ export default function FormKelasScreen() {
         return;
       }
       showToast(
-        tx(
-          `Kelas ${mataKuliah.trim()} ${kodeKelasManual.trim()} & ${jmlPertemuan} sesi rutin berhasil dibuat.`,
-          `Class ${mataKuliah.trim()} ${kodeKelasManual.trim()} & ${jmlPertemuan} weekly sessions created.`,
-        ),
+        res.peringatan
+          ? tx(
+              `Kelas ${mataKuliah.trim()} ${kodeKelasManual.trim()} dibuat. Catatan: ${res.peringatan}`,
+              `Class ${mataKuliah.trim()} ${kodeKelasManual.trim()} created. Note: ${res.peringatan}`,
+            )
+          : tx(
+              `Kelas ${mataKuliah.trim()} ${kodeKelasManual.trim()} & ${jmlPertemuan} sesi rutin berhasil dibuat.`,
+              `Class ${mataKuliah.trim()} ${kodeKelasManual.trim()} & ${jmlPertemuan} weekly sessions created.`,
+            ),
       );
-      router.back();
+      keluarDariForm();
     } finally {
+      menyimpanRef.current = false;
       setMenyimpan(false);
     }
   };
@@ -645,7 +877,7 @@ export default function FormKelasScreen() {
       <View style={s.topBar}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.back()}
+          onPress={keluarDariForm}
           style={({ pressed }) => [s.backBtn, pressed && s.pressed]}
         >
           <ArrowLeft size={20} color={tc.textPrimary} />
@@ -671,10 +903,10 @@ export default function FormKelasScreen() {
           <ProgresLangkah
             langkah={langkah}
             labels={[
+              tx('Kelas', 'Class'),
               tx('Asprak', 'Asprak'),
               tx('Praktikan', 'Students'),
-              tx('Kelas & Jadwal', 'Class & Time'),
-              tx('Ruang & Simpan', 'Room & Save'),
+              tx('Simpan', 'Save'),
             ]}
             onSelectStep={(target) => {
               setGalat(null);
@@ -684,17 +916,129 @@ export default function FormKelasScreen() {
             styles={s}
           />
 
-          {/* LANGKAH 1: Plotting 2 Asprak (Default Manual + Opsi CSV untuk SRS FR-30) */}
+          {/* LANGKAH 1: Mata Kuliah, Kode Kelas Manual, & Hari Praktikum (Dropdown!) */}
           {langkah === 1 ? (
+            <View style={s.card}>
+              <Text style={s.cardHeader}>
+                {tx('1 · Kelas & Jadwal Rutin', '1 · Class & Weekly Schedule')}
+              </Text>
+
+              <DropdownSelect
+                label={tx('Mata Kuliah', 'Course')}
+                value={customMk ? CUSTOM_MK_VALUE : selectedMkVal}
+                placeholder={tx('Pilih mata kuliah…', 'Select course…')}
+                options={mkOptions}
+                onSelect={(val) => {
+                  if (val === CUSTOM_MK_VALUE) {
+                    setCustomMk(true);
+                    setSelectedMkVal(CUSTOM_MK_VALUE);
+                    setMataKuliah('');
+                  } else {
+                    setCustomMk(false);
+                    setSelectedMkVal(val);
+                    setMataKuliah(val);
+                  }
+                  setGalat(null);
+                }}
+              />
+
+              {customMk ? (
+                <View style={s.inputContainer}>
+                  <Text style={s.inputLabel}>
+                    {tx('Ketik Nama Mata Kuliah', 'Type Course Name')}
+                  </Text>
+                  <TextInput
+                    value={mataKuliah}
+                    onChangeText={(txt) => {
+                      setMataKuliah(txt);
+                      setGalat(null);
+                    }}
+                    placeholder={tx('Contoh: Basis Data', 'e.g. Basis Data')}
+                    placeholderTextColor={tc.textMuted}
+                    style={s.textInput}
+                  />
+                </View>
+              ) : null}
+
+              {/* Kode Kelas Manual */}
+              <View style={s.inputContainer}>
+                <Text style={s.inputLabel}>
+                  {tx(
+                    'Kode / Nama Kelas (Ketik Manual)',
+                    'Class Code / Name (Manual Input)',
+                  )}
+                </Text>
+                <TextInput
+                  value={kodeKelasManual}
+                  onChangeText={(txt) => {
+                    setKodeKelasManual(txt);
+                    setGalat(null);
+                  }}
+                  placeholder={tx(
+                    'Contoh: B1, B2, D1, atau Kelas Reguler C',
+                    'e.g. B1, B2, D1, or Intl-A',
+                  )}
+                  placeholderTextColor={tc.textMuted}
+                  style={s.textInput}
+                />
+              </View>
+
+              {/* Hari Praktikum menggunakan DropdownSelect! */}
+              <DropdownSelect
+                label={tx('Hari Praktikum Rutin', 'Recurring Day of Week')}
+                value={String(hariRutin)}
+                options={hariOptions}
+                onSelect={(val) => setHariRutin(Number(val) as IndeksHari)}
+              />
+
+              <View style={s.twoCol}>
+                <PickerJam
+                  label={tx('Jam Mulai', 'Start Time')}
+                  value={jamMulai}
+                  onChange={setJamMulai}
+                  minJam={7}
+                  maxJam={20}
+                />
+                <PickerJam
+                  label={tx('Jam Selesai', 'End Time')}
+                  value={jamSelesai}
+                  onChange={setJamSelesai}
+                  minJam={7}
+                  maxJam={20}
+                />
+              </View>
+
+              <View style={s.inputContainer}>
+                <PickerTanggal
+                  label={tx('Mulai Minggu Praktikum', 'Start Week Date')}
+                  value={tanggalMulai}
+                  onChange={setTanggalMulai}
+                  minTanggal="2020-01-01"
+                />
+                <View style={s.autoDatePill}>
+                  <CalendarClock size={14} color={tc.sesiDibukaFg} />
+                  <Text style={s.autoDateText}>
+                    {tx(
+                      `Otomatis setiap ${namaHariLabel(hariRutin)} (${jamMulai}–${jamSelesai}) · Pertemuan 1: ${tglPertemuan1Preview}`,
+                      `Auto every ${namaHariLabel(hariRutin)} (${jamMulai}–${jamSelesai}) · Meeting 1: ${tglPertemuan1Preview}`,
+                    )}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {/* LANGKAH 2: Plotting 2 Asprak (Wajib 2 Orang + Opsi CSV untuk SRS FR-30) */}
+          {langkah === 2 ? (
             <View style={s.card}>
               <View style={s.headerRow}>
                 <View>
                   <Text style={s.cardHeader}>
-                    {tx('1 · Plotting Asprak Pengampu', '1 · Assign Asprak')}
+                    {tx('2 · Plotting Asprak Pengampu', '2 · Assign Asprak')}
                   </Text>
                   <Text style={s.counterText}>
                     {selectedAsprakIds.length} / 2{' '}
-                    {tx('asprak dipilih', 'asprak selected')}
+                    {tx('asprak dipilih (wajib 2)', 'asprak selected (2 required)')}
                   </Text>
                 </View>
                 {selectedAsprakIds.length > 0 ? (
@@ -705,6 +1049,14 @@ export default function FormKelasScreen() {
                     <Text style={s.smallPillBtnText}>Reset</Text>
                   </Pressable>
                 ) : null}
+              </View>
+
+              <View style={s.contextBanner}>
+                <CalendarClock size={14} color={tc.sesiDibukaFg} />
+                <Text style={s.contextBannerText} numberOfLines={2}>
+                  {mataKuliah.trim()} {kodeKelasManual.trim()} ·{' '}
+                  {namaHariLabel(hariRutin)} {jamMulai}–{jamSelesai}
+                </Text>
               </View>
 
               {/* Segmented Switcher: Pilih Manual (Default) | Impor CSV */}
@@ -774,11 +1126,18 @@ export default function FormKelasScreen() {
                       </View>
                       {barisAsprak.map((u) => {
                         const checked = selectedAsprakIds.includes(u.id);
+                        const alasanKunci = alasanKunciAsprak(u);
+                        const locked = Boolean(alasanKunci);
                         return (
                           <Pressable
                             key={u.id}
+                            disabled={locked}
                             onPress={() => toggleAsprak(u)}
-                            style={[s.tr, checked && s.trActive]}
+                            style={[
+                              s.tr,
+                              checked && s.trActive,
+                              locked && { opacity: 0.45 },
+                            ]}
                           >
                             <View style={s.colCheck}>
                               <View style={[s.cb, checked && s.cbActive]}>
@@ -791,9 +1150,16 @@ export default function FormKelasScreen() {
                                 ) : null}
                               </View>
                             </View>
-                            <Text style={[s.tdMain, s.colName]} numberOfLines={1}>
-                              {u.nama}
-                            </Text>
+                            <View style={s.colName}>
+                              <Text style={s.tdMain} numberOfLines={1}>
+                                {u.nama}
+                              </Text>
+                              {alasanKunci ? (
+                                <Text style={s.lockedTag} numberOfLines={1}>
+                                  {alasanKunci}
+                                </Text>
+                              ) : null}
+                            </View>
                             <Text style={[s.tdSub, s.colNim]} numberOfLines={1}>
                               {u.nim ?? '–'}
                             </Text>
@@ -912,17 +1278,19 @@ export default function FormKelasScreen() {
             </View>
           ) : null}
 
-          {/* LANGKAH 2: Plotting Praktikan (Pilih Manual vs Unggah Bulk CSV menyatu!) */}
-          {langkah === 2 ? (
+          {/* LANGKAH 3: Plotting Praktikan (Pilih Manual vs Unggah Bulk CSV — MK sudah pasti!) */}
+          {langkah === 3 ? (
             <View style={s.card}>
               <View style={s.headerRow}>
                 <View>
                   <Text style={s.cardHeader}>
-                    {tx('2 · Plotting Praktikan', '2 · Assign Students')}
+                    {tx('3 · Plotting Praktikan', '3 · Assign Students')}
                   </Text>
                   <Text style={s.counterText}>
                     {selectedPraktikanIds.length}{' '}
-                    {tx('praktikan dipilih', 'students selected')}
+                    {tx('praktikan dipilih', 'students selected')} ·{' '}
+                    {jumlahPraktikanTersedia}{' '}
+                    {tx('tersedia', 'available')}
                   </Text>
                 </View>
                 {modePraktikan === 'manual' ? (
@@ -930,7 +1298,7 @@ export default function FormKelasScreen() {
                     <Pressable
                       onPress={() => {
                         const validIds = filteredPraktikan
-                          .filter((p) => !isPraktikanSudahDiMk(p.id))
+                          .filter((p) => !alasanKunciPraktikan(p))
                           .map((p) => p.id);
                         setSelectedPraktikanIds((prev) =>
                           Array.from(new Set([...prev, ...validIds])),
@@ -957,14 +1325,9 @@ export default function FormKelasScreen() {
               <View style={s.contextBanner}>
                 <UserCheck size={14} color={tc.sesiDibukaFg} />
                 <Text style={s.contextBannerText} numberOfLines={2}>
-                  {selectedAsprakUsers.length > 0
-                    ? `${tx('Diampu oleh:', 'Led by:')} ${selectedAsprakUsers
-                        .map((a) => a.nama)
-                        .join(' & ')}`
-                    : tx(
-                        'Belum memilih Asprak di langkah 1 (opsional).',
-                        'No Asprak selected yet (optional).',
-                      )}
+                  {mataKuliah.trim()} {kodeKelasManual.trim()} ·{' '}
+                  {tx('Asprak:', 'Asprak:')}{' '}
+                  {selectedAsprakUsers.map((a) => a.nama).join(' & ') || '—'}
                 </Text>
               </View>
 
@@ -1038,7 +1401,8 @@ export default function FormKelasScreen() {
                       </View>
                       {barisPraktikan.map((p) => {
                         const checked = selectedPraktikanIds.includes(p.id);
-                        const locked = isPraktikanSudahDiMk(p.id);
+                        const alasanKunci = alasanKunciPraktikan(p);
+                        const locked = Boolean(alasanKunci);
                         return (
                           <Pressable
                             key={p.id}
@@ -1047,7 +1411,7 @@ export default function FormKelasScreen() {
                             style={[
                               s.tr,
                               checked && s.trActive,
-                              locked && { opacity: 0.4 },
+                              locked && { opacity: 0.45 },
                             ]}
                           >
                             <View style={s.colCheck}>
@@ -1061,9 +1425,16 @@ export default function FormKelasScreen() {
                                 ) : null}
                               </View>
                             </View>
-                            <Text style={[s.tdMain, s.colName]} numberOfLines={1}>
-                              {p.nama}
-                            </Text>
+                            <View style={s.colName}>
+                              <Text style={s.tdMain} numberOfLines={1}>
+                                {p.nama}
+                              </Text>
+                              {alasanKunci ? (
+                                <Text style={s.lockedTag} numberOfLines={1}>
+                                  {alasanKunci}
+                                </Text>
+                              ) : null}
+                            </View>
                             <Text style={[s.tdSub, s.colNim]} numberOfLines={1}>
                               {p.nim ?? '–'}
                             </Text>
@@ -1185,118 +1556,6 @@ export default function FormKelasScreen() {
             </View>
           ) : null}
 
-          {/* LANGKAH 3: Mata Kuliah, Kode Kelas Manual, & Hari Praktikum (Dropdown!) */}
-          {langkah === 3 ? (
-            <View style={s.card}>
-              <Text style={s.cardHeader}>
-                {tx('Kelas & Jadwal Rutin', 'Class & Weekly Schedule')}
-              </Text>
-
-              <DropdownSelect
-                label={tx('Mata Kuliah', 'Course')}
-                value={customMk ? CUSTOM_MK_VALUE : selectedMkVal}
-                placeholder={tx('Pilih mata kuliah…', 'Select course…')}
-                options={mkOptions}
-                onSelect={(val) => {
-                  if (val === CUSTOM_MK_VALUE) {
-                    setCustomMk(true);
-                    setSelectedMkVal(CUSTOM_MK_VALUE);
-                    setMataKuliah('');
-                  } else {
-                    setCustomMk(false);
-                    setSelectedMkVal(val);
-                    setMataKuliah(val);
-                  }
-                  setGalat(null);
-                }}
-              />
-
-              {customMk ? (
-                <View style={s.inputContainer}>
-                  <Text style={s.inputLabel}>
-                    {tx('Ketik Nama Mata Kuliah', 'Type Course Name')}
-                  </Text>
-                  <TextInput
-                    value={mataKuliah}
-                    onChangeText={(txt) => {
-                      setMataKuliah(txt);
-                      setGalat(null);
-                    }}
-                    placeholder={tx('Contoh: Basis Data', 'e.g. Basis Data')}
-                    placeholderTextColor={tc.textMuted}
-                    style={s.textInput}
-                  />
-                </View>
-              ) : null}
-
-              {/* Kode Kelas Manual */}
-              <View style={s.inputContainer}>
-                <Text style={s.inputLabel}>
-                  {tx(
-                    'Kode / Nama Kelas (Ketik Manual)',
-                    'Class Code / Name (Manual Input)',
-                  )}
-                </Text>
-                <TextInput
-                  value={kodeKelasManual}
-                  onChangeText={(txt) => {
-                    setKodeKelasManual(txt);
-                    setGalat(null);
-                  }}
-                  placeholder={tx(
-                    'Contoh: B1, B2, D1, atau Kelas Reguler C',
-                    'e.g. B1, B2, D1, or Intl-A',
-                  )}
-                  placeholderTextColor={tc.textMuted}
-                  style={s.textInput}
-                />
-              </View>
-
-              {/* Hari Praktikum menggunakan DropdownSelect! */}
-              <DropdownSelect
-                label={tx('Hari Praktikum Rutin', 'Recurring Day of Week')}
-                value={String(hariRutin)}
-                options={hariOptions}
-                onSelect={(val) => setHariRutin(Number(val) as IndeksHari)}
-              />
-
-              <View style={s.twoCol}>
-                <PickerJam
-                  label={tx('Jam Mulai', 'Start Time')}
-                  value={jamMulai}
-                  onChange={setJamMulai}
-                  minJam={7}
-                  maxJam={20}
-                />
-                <PickerJam
-                  label={tx('Jam Selesai', 'End Time')}
-                  value={jamSelesai}
-                  onChange={setJamSelesai}
-                  minJam={7}
-                  maxJam={20}
-                />
-              </View>
-
-              <View style={s.inputContainer}>
-                <PickerTanggal
-                  label={tx('Mulai Minggu Praktikum', 'Start Week Date')}
-                  value={tanggalMulai}
-                  onChange={setTanggalMulai}
-                  minTanggal="2020-01-01"
-                />
-                <View style={s.autoDatePill}>
-                  <CalendarClock size={14} color={tc.sesiDibukaFg} />
-                  <Text style={s.autoDateText}>
-                    {tx(
-                      `Otomatis setiap ${namaHariLabel(hariRutin)} (${jamMulai}–${jamSelesai}) · Pertemuan 1: ${tglPertemuan1Preview}`,
-                      `Auto every ${namaHariLabel(hariRutin)} (${jamMulai}–${jamSelesai}) · Meeting 1: ${tglPertemuan1Preview}`,
-                    )}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          ) : null}
-
           {/* LANGKAH 4: Pilih Ruangan Lab (Dropdown) & Ringkasan */}
           {langkah === 4 ? (
             <>
@@ -1310,7 +1569,10 @@ export default function FormKelasScreen() {
                   value={activeRuang?.id ?? ''}
                   placeholder={tx('Pilih ruangan…', 'Select room…')}
                   options={ruangOptions}
-                  onSelect={(val) => setRuangId(val)}
+                  onSelect={(val) => {
+                    setRuangId(val);
+                    setGalat(null);
+                  }}
                 />
 
                 {activeRuang ? (
@@ -1322,6 +1584,18 @@ export default function FormKelasScreen() {
                       </Text>
                       <Text style={s.roomSummarySub}>{activeRuang.alamat}</Text>
                     </View>
+                  </View>
+                ) : null}
+
+                {bentrokRuangAktif ? (
+                  <View style={s.errorBox}>
+                    <AlertTriangle size={15} color={tc.errorFg} />
+                    <Text style={s.errorText}>
+                      {tx(
+                        `${activeRuang?.nama ?? 'Ruangan'} bentrok di ${bentrokRuangAktif.jumlahBentrok} sesi (mis. ${bentrokRuangAktif.tanggal} sudah dipakai ${bentrokRuangAktif.bentrok.namaPraktikum} ${bentrokRuangAktif.bentrok.kelas} ${bentrokRuangAktif.bentrok.jamMulai}–${bentrokRuangAktif.bentrok.jamSelesai}). Pilih ruangan lain atau ubah hari/jam di Langkah 1.`,
+                        `${activeRuang?.nama ?? 'Room'} has ${bentrokRuangAktif.jumlahBentrok} conflicting session(s) (e.g. ${bentrokRuangAktif.tanggal} used by ${bentrokRuangAktif.bentrok.namaPraktikum} ${bentrokRuangAktif.bentrok.kelas} ${bentrokRuangAktif.bentrok.jamMulai}–${bentrokRuangAktif.bentrok.jamSelesai}). Pick another room or change day/time in Step 1.`,
+                      )}
+                    </Text>
                   </View>
                 ) : null}
               </View>
@@ -1363,7 +1637,7 @@ export default function FormKelasScreen() {
             <Pressable
               disabled={menyimpan}
               onPress={() => {
-                if (langkah === 1) router.back();
+                if (langkah === 1) keluarDariForm();
                 else {
                   setGalat(null);
                   setLangkah((l) => Math.max(1, l - 1) as Langkah);
@@ -1632,6 +1906,12 @@ const buatGaya = (w: ThemeColors) =>
       fontSize: 14,
       fontFamily: fontFamily.semibold,
       color: w.textPrimary,
+    },
+    lockedTag: {
+      fontSize: 11,
+      fontFamily: fontFamily.semibold,
+      color: w.errorFg,
+      marginTop: 2,
     },
     tdSub: {
       fontSize: 12,
