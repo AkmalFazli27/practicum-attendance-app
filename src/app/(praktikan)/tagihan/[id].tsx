@@ -78,11 +78,22 @@ export default function DetailTagihanScreen() {
         { backgroundColor: themeColors.background, paddingTop: insets.top },
       ]}
     >
-      <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: themeColors.background,
+            borderBottomColor: themeColors.border,
+          },
+        ]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(praktikan)/tagihan' as any);
+          }}
           style={({ pressed }) => [
             styles.backButton,
             {
@@ -110,6 +121,7 @@ export default function DetailTagihanScreen() {
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >

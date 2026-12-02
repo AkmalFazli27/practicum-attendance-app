@@ -232,29 +232,30 @@ export default function LoginScreen() {
     <SafeAreaView style={styles.safeArea}>
       {/* Panel atas selalu bernada graphite, jadi status bar tetap terang. */}
       <StatusBar style="light" />
+      {/* Top Bar tetap di atas saat form di-scroll */}
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={teks.a11y.kembali}
+          onPress={() => router.replace('/')}
+          style={({ pressed }) => [
+            styles.backIconBtn,
+            pressed && styles.backIconBtnPressed,
+          ]}
+        >
+          <ArrowLeft size={21} color={themeColors.onGraphite} />
+        </Pressable>
+        <Brand compact onDark />
+        <View style={styles.topSpacer} />
+      </View>
+
       <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView
+          style={styles.flex}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Top Bar */}
-          <View style={styles.topBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={teks.a11y.kembali}
-              onPress={() => router.replace('/')}
-              style={({ pressed }) => [
-                styles.backIconBtn,
-                pressed && styles.backIconBtnPressed,
-              ]}
-            >
-              <ArrowLeft size={21} color={themeColors.onGraphite} />
-            </Pressable>
-            <Brand compact onDark />
-            <View style={styles.topSpacer} />
-          </View>
-
           {/* Intro Center */}
           <View style={styles.introSection}>
             <View style={styles.orbit}>
@@ -600,11 +601,16 @@ const buatGaya = (w: ThemeColors) =>
       backgroundColor: w.graphite,
     },
     topBar: {
-      minHeight: 76,
+      minHeight: 68,
       paddingHorizontal: spacing.s5,
+      paddingVertical: spacing.s2,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      backgroundColor: w.graphite,
+      borderBottomWidth: 1,
+      borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+      zIndex: 10,
     },
     backIconBtn: {
       width: 42,

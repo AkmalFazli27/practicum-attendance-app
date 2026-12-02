@@ -267,8 +267,8 @@ const id = {
     requestLeaveCta: 'Berhalangan hadir? Ajukan izin',
   },
   asprak: {
-    panelKicker: 'Panel asisten,',
-    panelSub: 'Kelola sesi dan pantau kehadiran hari ini.',
+    panelKicker: 'Halo,',
+    panelSub: 'Pantau kehadiran dan atur pembukaan sesi hari ini.',
     statActiveSessions: 'Sesi aktif',
     statTotalPresent: 'Total hadir',
     ongoingKicker: 'SEDANG BERLANGSUNG',

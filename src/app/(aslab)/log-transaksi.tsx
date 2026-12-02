@@ -153,18 +153,22 @@ export default function LogTransaksiScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={tx('Kembali', 'Back')}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(aslab)/(tabs)/denda' as any);
+          }}
           style={({ pressed }) => [s.backBtn, pressed && s.pressed]}
         >
           <ArrowLeft size={20} color={tc.textPrimary} />
         </Pressable>
-        <Text style={s.headerTitle}>
+        <Text style={s.headerTitle} numberOfLines={1}>
           {tx('Log Transaksi', 'Transaction Log')}
         </Text>
         <View style={s.headerSpacer} />
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={[
           s.content,
           { paddingBottom: Math.max(insets.bottom + 24, 32) },
@@ -373,6 +377,10 @@ const makeStyles = (tc: ThemeColors) =>
       justifyContent: 'space-between',
       paddingHorizontal: layout.screenPadding,
       paddingBottom: spacing.s3,
+      backgroundColor: tc.background,
+      borderBottomWidth: 1,
+      borderBottomColor: tc.border,
+      zIndex: 10,
     },
     backBtn: {
       width: 40,

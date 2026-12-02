@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
@@ -82,6 +82,15 @@ interface RemoveMemberState {
 export default function KelolaKelasScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const {
+    mk: mkParam,
+    rosterId: rosterIdParam,
+    tab: tabParam,
+  } = useLocalSearchParams<{
+    mk?: string;
+    rosterId?: string;
+    tab?: string;
+  }>();
   const { showToast } = useToast();
   const { themeColors: tc, language } = usePreferences();
   const isEn = language === 'en';
@@ -101,7 +110,22 @@ export default function KelolaKelasScreen() {
 
   const s = useMemo(() => buatGaya(tc), [tc]);
 
-  const [filterMk, setFilterMk] = useState<string>('ALL');
+  const [filterMk, setFilterMk] = useState<string>(mkParam?.trim() || 'ALL');
+
+  useEffect(() => {
+    if (mkParam?.trim()) {
+      setFilterMk(mkParam.trim());
+    }
+  }, [mkParam]);
+
+  // Auto-buka modal Roster (Praktikan/Asprak) bila diarahkan dari selesai Bulk Insert
+  useEffect(() => {
+    if (!rosterIdParam?.trim()) return;
+    if (tabParam === 'asprak' || tabParam === 'praktikan') {
+      setRosterTab(tabParam);
+    }
+    setRosterTargetId(rosterIdParam.trim());
+  }, [rosterIdParam, tabParam]);
 
   // Popup Detail Nama 2 Asprak (muncul saat badge inisial Asprak diklik)
   const [asprakPopupKelasId, setAsprakPopupKelasId] = useState<string | null>(
@@ -166,9 +190,16 @@ export default function KelolaKelasScreen() {
     isEn ? DAFTAR_HARI_EN[h] : DAFTAR_HARI_ID[h];
 
   const filterMkOptions = useMemo<DropdownOption[]>(() => {
-    const daftar = Array.from(new Set(kelasList.map((k) => k.mataKuliah))).sort(
-      (a, b) => a.localeCompare(b),
-    );
+    const daftarSet = new Set(kelasList.map((k) => k.mataKuliah));
+    if (
+      filterMk !== 'ALL' &&
+      !Array.from(daftarSet).some(
+        (m) => m.trim().toLowerCase() === filterMk.trim().toLowerCase(),
+      )
+    ) {
+      daftarSet.add(filterMk);
+    }
+    const daftar = Array.from(daftarSet).sort((a, b) => a.localeCompare(b));
     return [
       {
         label: tx('Semua Mata Kuliah', 'All Courses'),
@@ -176,13 +207,17 @@ export default function KelolaKelasScreen() {
       },
       ...daftar.map((mk) => ({ label: mk, value: mk })),
     ];
-  }, [kelasList, isEn]);
+  }, [kelasList, filterMk, isEn]);
 
   const kelasTampil = useMemo(
     () =>
       filterMk === 'ALL'
         ? kelasList
-        : kelasList.filter((k) => k.mataKuliah === filterMk),
+        : kelasList.filter(
+            (k) =>
+              k.mataKuliah.trim().toLowerCase() ===
+              filterMk.trim().toLowerCase(),
+          ),
     [kelasList, filterMk],
   );
 
@@ -206,14 +241,13 @@ export default function KelolaKelasScreen() {
   );
 
   const getRosterInfo = (kls: KelasPraktikumItem) => {
-    const asprakUids = Array.from(
-      new Set([
-        ...kls.asprakIds,
-        ...keanggotaanAll
-          .filter((a) => a.labId === kls.id && a.peran === 'asprak')
-          .map((a) => a.uid),
-      ]),
-    );
+    const asprakDariAnggota = keanggotaanAll
+      .filter((a) => a.labId === kls.id && a.peran === 'asprak')
+      .map((a) => a.uid);
+    const asprakUids =
+      asprakDariAnggota.length > 0
+        ? Array.from(new Set(asprakDariAnggota))
+        : Array.from(new Set(kls.asprakIds));
     const aspraks = asprakUids.map((uid) => {
       const u = userMap.get(uid);
       return {
@@ -542,6 +576,7 @@ export default function KelolaKelasScreen() {
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           s.content,
@@ -1010,12 +1045,18 @@ export default function KelolaKelasScreen() {
 
                   <Pressable
                     onPress={() => {
+                      const targetId = rosterTarget?.id;
+                      const targetMk = rosterTarget?.mataKuliah;
                       setRosterTargetId(null);
-                      router.push(
-                        (rosterTab === 'asprak'
+                      router.push({
+                        pathname: (rosterTab === 'asprak'
                           ? '/(aslab)/lab/bulk-asprak'
                           : '/(aslab)/lab/bulk-praktikan') as any,
-                      );
+                        params: {
+                          ...(targetId ? { kelasId: targetId } : {}),
+                          ...(targetMk ? { mk: targetMk } : {}),
+                        },
+                      });
                     }}
                     style={({ pressed }) => [
                       s.csvInlineBtn,
@@ -1337,6 +1378,10 @@ const buatGaya = (w: ThemeColors) =>
       justifyContent: 'space-between',
       paddingHorizontal: layout.screenPadding,
       paddingVertical: spacing.s3,
+      backgroundColor: w.background,
+      borderBottomWidth: 1,
+      borderBottomColor: w.border,
+      zIndex: 10,
     },
     backBtn: {
       width: 44,
