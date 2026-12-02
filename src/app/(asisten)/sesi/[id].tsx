@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -89,6 +90,8 @@ export default function DetailSesiScreen() {
   const { statusEfektif, aksiUtama } = useStatusSesi();
   const [cari, setCari] = useState('');
   const [halaman, setHalaman] = useState(0);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const panelY = useRef(0);
 
   const s = sesi.find((item) => item.id === id);
 
@@ -331,13 +334,14 @@ return (
   >
   { renderTopHeader(s.namaPraktikum, `${s.kelas} · ${s.lab}`)}
 
-<ScrollView
-        style={ styles.flex }
+<KeyboardAvoidingView style={ styles.keyboardArea } behavior = "padding" >
+  <ScrollView
+    ref={ scrollRef }
 contentContainerStyle = {
   [
     styles.content,
     { paddingBottom: Math.max(insets.bottom + spacing.s6, spacing.s8) },
-        ]}
+    ]}
 keyboardShouldPersistTaps = "handled"
 showsVerticalScrollIndicator = { false}
   >
@@ -350,7 +354,7 @@ style = {
       backgroundColor: themeColors.surface,
       borderColor: themeColors.border,
     },
-          ]}
+      ]}
   >
   <View style={ styles.heroTop }>
     <Text style={ [styles.kicker, { color: themeColors.textMuted }] }>
@@ -368,7 +372,7 @@ style = {
     <Text style= { [styles.topic, { color: themeColors.textSecondary }]} >
     { s.topik }
     </Text>
-) : null
+      ) : null
 }
 
 <View style={ [styles.metaList, { borderTopColor: themeColors.border }] }>
@@ -407,7 +411,7 @@ style = {
     <Text style= { [styles.desc, { color: themeColors.textSecondary }]} >
     { s.deskripsi }
     </Text>
-) : null
+      ) : null
 }
 
 {/* Aksi Utama Sesi */ }
@@ -418,12 +422,12 @@ style = {
       aksi.jenis === 'buka' && (
         <>
         <Tombol
-                            variant="primer"
-                    disabled = {!aksi.aktif
+                variant="primer"
+                disabled = {!aksi.aktif
     }
   icon = {< Play size = { 16} color = { themeColors.onPrimary } />}
 onPress = {() => mulai(s.id, 'buka')}
-                  >
+              >
   { t('asprak.openSessionBtn') }
   </Tombol>
 {
@@ -431,23 +435,23 @@ onPress = {() => mulai(s.id, 'buka')}
     <Text style= { [styles.actionHint, { color: themeColors.textMuted }]} >
     { aksi.keterangan }
     </Text>
-                  ) : null
+              ) : null
 }
 </>
-              )}
+          )}
 
 {
   aksi.jenis === 'tutup' && (
     <Tombol
-                  variant="danger"
+              variant="danger"
   icon = {< Lock size = { 16} color = { themeColors.errorFg } />}
 onPress = {() => mulai(s.id, 'tutup')}
-                >
+            >
   { t('asprak.closeSessionBtn') }
   </Tombol>
-              )}
-</View>
           )}
+</View>
+      )}
 </View>
 
 {/* QR & Kode Presensi saat sesi sedang dibuka */ }
@@ -455,16 +459,20 @@ onPress = {() => mulai(s.id, 'tutup')}
 
 {/* Ringkasan Kehadiran Real-time */ }
 <View
-          style={
+      onLayout={
+  (e) => {
+    panelY.current = e.nativeEvent.layout.y;
+  }
+}
+style = {
   [
     styles.panel,
     {
       backgroundColor: themeColors.surface,
       borderColor: themeColors.border,
     },
-  ]
-}
-        >
+      ]}
+  >
   <Text style={ [styles.kicker, { color: themeColors.textMuted }] }>
     { t('asprak.summaryKicker') }
     </Text>
@@ -478,7 +486,7 @@ onPress = {() => mulai(s.id, 'tutup')}
 
   < View style = { styles.statGrid } >
     <View
-              style={
+          style={
   [
     styles.statBox,
     {
@@ -487,7 +495,7 @@ onPress = {() => mulai(s.id, 'tutup')}
     },
   ]
 }
-            >
+        >
   <Text style={ [styles.statVal, { color: themeColors.kehadiranTepatWaktuFg }] }>
     { ringkasan.tepatWaktu }
     </Text>
@@ -503,7 +511,7 @@ style = {
       backgroundColor: themeColors.background,
       borderColor: themeColors.border,
     },
-              ]}
+          ]}
   >
   <Text style={ [styles.statVal, { color: themeColors.kehadiranTerlambatFg }] }>
     { ringkasan.terlambat }
@@ -520,7 +528,7 @@ style = {
       backgroundColor: themeColors.background,
       borderColor: themeColors.border,
     },
-              ]}
+          ]}
   >
   <Text style={ [styles.statVal, { color: themeColors.textPrimary }] }>
     { ringkasan.izin }
@@ -537,7 +545,7 @@ style = {
       backgroundColor: themeColors.background,
       borderColor: themeColors.border,
     },
-              ]}
+          ]}
   >
   <Text style={ [styles.statVal, { color: themeColors.textPrimary }] }>
     { ringkasan.belumHadir }
@@ -556,14 +564,22 @@ style = {
       borderColor: themeColors.border,
       backgroundColor: themeColors.background,
     },
-            ]}
+        ]}
   >
   <Search size={ 16 } color = { themeColors.textMuted } />
     <TextInput
-              value={ cari }
+          value={ cari }
 onChangeText = {(txt) => {
   setCari(txt);
   setHalaman(0);
+}}
+onFocus = {() => {
+  // Geser panel daftar praktikan ke atas agar kolom cari
+  // tidak tertutup keyboard saat mengetik.
+  scrollRef.current?.scrollTo({
+    y: Math.max(panelY.current - spacing.s2, 0),
+    animated: true,
+  });
 }}
 placeholder = { t('asprak.participantSearchPlaceholder') }
 placeholderTextColor = { themeColors.textMuted }
@@ -574,98 +590,96 @@ style = { [styles.searchInput, { color: themeColors.textPrimary }]}
 {
   barisPraktikan.length === 0 ? (
     <Text
-              style= {
+          style= {
       [
         styles.emptyText,
         {
           borderTopColor: themeColors.border,
           color: themeColors.textMuted,
         },
-              ]}
+          ]}
     >
     { t('asprak.emptyPresentList') }
     </Text>
-          ) : hasilCari.length === 0 ? (
+      ) : hasilCari.length === 0 ? (
     <Text
-              style= {
+          style= {
       [
         styles.emptyText,
         {
           borderTopColor: themeColors.border,
           color: themeColors.textMuted,
         },
-              ]}
+          ]}
     >
     { t('asprak.participantSearchEmpty') }
     </Text>
-          ) : (
+      ) : (
     <>
     <View style= { styles.attendeeList } >
     {
       barisTampil.map((b) => (
         <View
-                    key= { b.key }
-                    style = {
+                key= { b.key }
+                style = {
           [
             styles.attendeeRow,
             { borderTopColor: themeColors.border },
-                    ]}
+                ]}
         >
         <View style={ styles.attendeeInfo } >
       <Text
-                        style={
+                    style={
         [
           styles.attendeeName,
           { color: themeColors.textPrimary },
-                        ]}
-                        numberOfLines = { 1}
+                    ]}
+                    numberOfLines = { 1}
         >
         { b.nama }
         </Text>
         < Text
-                        style = {
+                    style = {
           [
             styles.attendeeMeta,
             { color: themeColors.textMuted },
-                        ]}
+                    ]}
         >
         { b.nim }
-                        {
+                    {
           b.kind === 'hadir' && b.waktu
             ? ` · ${titikJam(formatJam(b.waktu))}`
             : ''
         }
-                        {
+                    {
           b.kind === 'hadir' && b.jarak !== undefined
             ? ` · ${formatJarak(b.jarak)}`
             : ''
         }
         </Text>
         </View>
-                    {
+                {
           b.kind === 'hadir' ? (
             <BadgeKehadiran
-                        status= { b.statusKehadiran }
-                        menit={ b.menitTerlambat }
+                    status= { b.statusKehadiran }
+                    menit={ b.menitTerlambat }
           />
-                    ) : b.kind === 'izin' ? (
+                ) : b.kind === 'izin' ? (
         <StatusBadge status= { b.statusIzin ?? 'MENUNGGU' } />
-                    ) : (
+                ) : (
           <StatusBadge
-                        status={
-          status === 'SELESAI' ? 'ALPHA' : 'BELUM_HADIR'
-                        }
-                      />
-                    )}
+                    status={ status === 'SELESAI' ? 'ALPHA' : 'BELUM_HADIR'}
+                  />
+                )}
 </View>
-                ))}
+            ))}
 </View>
 
 {
   hasilCari.length > PER_HALAMAN ? (
     <View style= { styles.pagination } >
     <Pressable
-                    accessibilityRole="button"
+                accessibilityRole="button"
   accessibilityLabel = { t('asprak.participantPrevAria') }
   disabled = { halamanAman === 0
 }
@@ -675,7 +689,7 @@ style = {
     styles.pageBtn,
     { borderColor: themeColors.border },
     halamanAman === 0 && styles.pageBtnDisabled,
-                    ]}
+                ]}
   >
   <ChevronLeft size={ 16 } color = { themeColors.textPrimary } />
     </Pressable>
@@ -684,7 +698,7 @@ style = {
   [
     styles.pageText,
     { color: themeColors.textSecondary },
-                    ]}
+                ]}
   >
   {
     t('asprak.participantPageRange', {
@@ -694,36 +708,34 @@ style = {
     hasilCari.length,
   ),
     total: hasilCari.length,
-                    })}
+                })}
 </Text>
   < Pressable
 accessibilityRole = "button"
 accessibilityLabel = { t('asprak.participantNextAria') }
 disabled = { halamanAman >= totalHalaman - 1}
 onPress = {() =>
-setHalaman(
-  Math.min(totalHalaman - 1, halamanAman + 1),
-)
-                    }
+setHalaman(Math.min(totalHalaman - 1, halamanAman + 1))
+                }
 style = {
   [
     styles.pageBtn,
     { borderColor: themeColors.border },
-    halamanAman >= totalHalaman - 1 &&
-    styles.pageBtnDisabled,
-                    ]}
+    halamanAman >= totalHalaman - 1 && styles.pageBtnDisabled,
+                ]}
   >
   <ChevronRight size={ 16 } color = { themeColors.textPrimary } />
     </Pressable>
     </View>
-              ) : null}
+          ) : null}
 </>
-          )}
+      )}
 </View>
 
 {/* Panel Izin & AI */ }
 <IzinPanel sesiId={ s.id } />
   </ScrollView>
+  </KeyboardAvoidingView>
 
 { sheet }
 </View>
@@ -773,6 +785,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing.s4,
     paddingBottom: spacing.s8,
+  },
+  keyboardArea: {
+    flex: 1,
   },
   backBtn: {
     width: 44,
