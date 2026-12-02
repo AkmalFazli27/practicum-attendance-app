@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Calendar,
@@ -29,6 +30,7 @@ import { QrPresensi } from '@/components/asisten/QrPresensi';
 import {
   hitungPresensiSesi,
   idPraktikanSesi,
+  totalPesertaSesi,
 } from '@/components/asisten/ringkasanPresensi';
 import { ErrorBlock, LoadingBlock } from '@/components/asisten/SyncState';
 import { useAksiSesi } from '@/components/asisten/useAksiSesi';
@@ -67,6 +69,7 @@ const urutanJenis: Record<BarisPraktikan['kind'], number> = {
 export default function DetailSesiScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     currentUser,
@@ -94,48 +97,130 @@ export default function DetailSesiScreen() {
     [users],
   );
 
+  const handleKembali = () => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace('/(asisten)/(tabs)/sesi' as any);
+  };
+
+  const renderTopHeader = (judul: string, kickerText?: string) => (
+    <View
+      style={[
+        styles.topHeader,
+        {
+          backgroundColor: themeColors.background,
+          borderBottomColor: themeColors.border,
+        },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('common.back')}
+        onPress={handleKembali}
+        style={({ pressed }) => [
+          styles.backBtn,
+          {
+            borderColor: themeColors.border,
+            backgroundColor: pressed
+              ? themeColors.surfaceMuted
+              : themeColors.surface,
+          },
+        ]}
+      >
+        <ArrowLeft size={20} color={themeColors.textPrimary} />
+      </Pressable>
+      <View style={styles.headerCenter}>
+        {kickerText ? (
+          <Text
+            style={[styles.headerKicker, { color: themeColors.textMuted }]}
+            numberOfLines={1}
+          >
+            {kickerText}
+          </Text>
+        ) : null}
+        <Text
+          style={[styles.headerTitle, { color: themeColors.textPrimary }]}
+          numberOfLines={1}
+        >
+          {judul}
+        </Text>
+      </View>
+      <View style={styles.headerSpacer} />
+    </View>
+  );
+
   if (!currentUser) return null;
 
   if (!s) {
     if (loading) {
       return (
-        <View style={[styles.root, { backgroundColor: themeColors.background }]}>
+        <View
+          style={[
+            styles.root,
+            { backgroundColor: themeColors.background, paddingTop: insets.top },
+          ]}
+        >
+          {renderTopHeader(t('sesiDetail.kicker'))}
           <LoadingBlock pesan={t('asprak.loadingSession')} />
         </View>
       );
     }
     if (error) {
       return (
-        <View style={[styles.root, { backgroundColor: themeColors.background }]}>
+        <View
+          style={[
+            styles.root,
+            { backgroundColor: themeColors.background, paddingTop: insets.top },
+          ]}
+        >
+          {renderTopHeader(t('sesiDetail.kicker'))}
           <ErrorBlock pesan={error} onRetry={retrySync} />
         </View>
       );
     }
     return (
-      <View style={[styles.root, styles.centerPad, { backgroundColor: themeColors.background }]}>
-        <EmptyState
-          judul={t('asprak.sessionNotFound')}
-          pesan={t('asprak.sessionNotFoundBody')}
-          aksi={{
-            label: t('common.back'),
-            onPress: () => router.back(),
-          }}
-        />
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: themeColors.background, paddingTop: insets.top },
+        ]}
+      >
+        {renderTopHeader(t('sesiDetail.kicker'))}
+        <View style={[styles.flex, styles.centerPad]}>
+          <EmptyState
+            judul={t('asprak.sessionNotFound')}
+            pesan={t('asprak.sessionNotFoundBody')}
+            aksi={{
+              label: t('common.back'),
+              onPress: handleKembali,
+            }}
+          />
+        </View>
       </View>
     );
   }
 
   if (!bolehKelola(s)) {
     return (
-      <View style={[styles.root, styles.centerPad, { backgroundColor: themeColors.background }]}>
-        <EmptyState
-          judul={t('asprak.accessDenied')}
-          pesan={t('asprak.accessDeniedBody')}
-          aksi={{
-            label: t('common.back'),
-            onPress: () => router.back(),
-          }}
-        />
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: themeColors.background, paddingTop: insets.top },
+        ]}
+      >
+        {renderTopHeader(t('sesiDetail.kicker'))}
+        <View style={[styles.flex, styles.centerPad]}>
+          <EmptyState
+            judul={t('asprak.accessDenied')}
+            pesan={t('asprak.accessDeniedBody')}
+            aksi={{
+              label: t('common.back'),
+              onPress: handleKembali,
+            }}
+          />
+        </View>
       </View>
     );
   }
@@ -226,30 +311,23 @@ export default function DetailSesiScreen() {
   );
 
   return (
-    <View style={[styles.root, { backgroundColor: themeColors.background }]}>
+    <View
+      style={[
+        styles.root,
+        { backgroundColor: themeColors.background, paddingTop: insets.top },
+      ]}
+    >
+      {renderTopHeader(s.namaPraktikum, `${s.kelas} · ${s.lab}`)}
+
       <ScrollView
-        contentContainerStyle={styles.content}
+        style={styles.flex}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + spacing.s6, spacing.s8) },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Tombol Kembali */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
-          style={({ pressed }) => [
-            styles.backBtn,
-            {
-              borderColor: themeColors.border,
-              backgroundColor: pressed
-                ? themeColors.surfaceMuted
-                : themeColors.surface,
-            },
-          ]}
-        >
-          <ArrowLeft size={20} color={themeColors.textPrimary} />
-        </Pressable>
-
         {/* Kartu Info Utama Sesi */}
         <View
           style={[
@@ -301,7 +379,7 @@ export default function DetailSesiScreen() {
               <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>
                 {t('asprak.studentsAttended', {
                   hadir: daftarHadir.length,
-                  total: s.kapasitas ?? 32,
+                  total: totalPesertaSesi(s, users, keanggotaanLab),
                 })}
               </Text>
             </View>
@@ -605,13 +683,43 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  flex: {
+    flex: 1,
+  },
+  topHeader: {
+    minHeight: 68,
+    paddingHorizontal: layout.screenPadding,
+    paddingVertical: spacing.s2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s3,
+    borderBottomWidth: 1,
+    zIndex: 10,
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    minWidth: 0,
+  },
+  headerKicker: {
+    ...type.micro,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+  },
+  headerTitle: {
+    ...type.h3,
+    marginTop: 2,
+  },
+  headerSpacer: {
+    width: 44,
+  },
   centerPad: {
     justifyContent: 'center',
     padding: layout.screenPadding,
   },
   content: {
     paddingHorizontal: layout.screenPadding,
-    paddingTop: spacing.s5,
+    paddingTop: spacing.s4,
     paddingBottom: spacing.s8,
   },
   backBtn: {
@@ -621,7 +729,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.s3,
   },
   heroCard: {
     padding: spacing.s4,
