@@ -44,7 +44,7 @@ import {
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
-import { formatJam, formatTanggalSingkat, titikJam } from '@/utils/format';
+import { formatJam, formatTanggalSingkatTahun, titikJam } from '@/utils/format';
 
 const PER_HALAMAN = 5;
 
@@ -368,14 +368,14 @@ style = {
     <Text style= { [styles.topic, { color: themeColors.textSecondary }]} >
     { s.topik }
     </Text>
-          ) : null
+) : null
 }
 
 <View style={ [styles.metaList, { borderTopColor: themeColors.border }] }>
   <View style={ styles.metaRow }>
     <Calendar size={ 15 } color = { themeColors.textMuted } />
       <Text style={ [styles.metaText, { color: themeColors.textSecondary }] }>
-        { formatTanggalSingkat(s.tanggal) }
+        { formatTanggalSingkatTahun(s.tanggal) }
         </Text>
         </View>
         < View style = { styles.metaRow } >
@@ -407,7 +407,7 @@ style = {
     <Text style= { [styles.desc, { color: themeColors.textSecondary }]} >
     { s.deskripsi }
     </Text>
-          ) : null
+) : null
 }
 
 {/* Aksi Utama Sesi */ }
@@ -418,7 +418,7 @@ style = {
       aksi.jenis === 'buka' && (
         <>
         <Tombol
-                    variant="primer"
+                            variant="primer"
                     disabled = {!aksi.aktif
     }
   icon = {< Play size = { 16} color = { themeColors.onPrimary } />}
