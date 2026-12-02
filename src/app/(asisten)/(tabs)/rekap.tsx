@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { idPraktikanSesi } from '@/components/asisten/ringkasanPresensi';
 import { ErrorBlock, LoadingBlock } from '@/components/asisten/SyncState';
 import { useSesiAsprak } from '@/components/asisten/useSesiAsprak';
-import { EmptyState, Tombol } from '@/components/ui';
+import { EmptyState, FilterChip, Tombol } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import { type Sesi } from '@/data/dummy';
@@ -32,6 +32,13 @@ type RingkasanPraktikum = {
   hadir: number;
   menunggu: number;
 };
+
+/** Kunci filter memakai id, dengan fallback nama untuk data lama tanpa id. */
+const kunciLab = (s: Sesi) => s.labId || s.lab;
+
+/** Sesi terbaru tampil lebih dulu (tanggal lalu jam mulai, menurun). */
+const bandingkanSesiTerbaru = (a: Sesi, b: Sesi) =>
+  `${b.tanggal} ${b.jamMulai}`.localeCompare(`${a.tanggal} ${a.jamMulai}`);
 
 export default function RekapScreen() {
   const { t } = useTranslation();
@@ -54,6 +61,8 @@ export default function RekapScreen() {
   // Level 1 = daftar praktikum (null). Level 2 = daftar praktikan per sesi.
   const [praktikum, setPraktikum] = useState<string | null>(null);
   const [terbuka, setTerbuka] = useState<string | null>(null);
+  // Filter lab hanya berlaku di level 2 (setelah praktikum dipilih).
+  const [labFilter, setLabFilter] = useState<string | null>(null);
 
   const terapkanRef = useRef<string | null>(null);
   useEffect(() => {
@@ -65,6 +74,7 @@ export default function RekapScreen() {
     terapkanRef.current = kunci;
     setPraktikum(target.namaPraktikum);
     setTerbuka(target.id);
+    setLabFilter(null);
   }, [params.sesiId, params.t, sesiSaya]);
 
   const rekap = useMemo(() => {
@@ -126,12 +136,30 @@ export default function RekapScreen() {
   const kembaliKePraktikum = () => {
     setPraktikum(null);
     setTerbuka(null);
+    setLabFilter(null);
   };
 
   const belumAdaData = sesiSaya.length === 0;
   const sesiPraktikum = praktikum
     ? sesiSaya.filter((s) => s.namaPraktikum === praktikum)
     : [];
+
+  const opsiLab = (() => {
+    const peta = new Map<string, string>();
+    sesiPraktikum.forEach((s) => {
+      const kunci = kunciLab(s);
+      if (kunci && !peta.has(kunci)) peta.set(kunci, s.lab || kunci);
+    });
+    return Array.from(peta, ([id, nama]) => ({ id, nama })).sort((a, b) =>
+      a.nama.localeCompare(b.nama),
+    );
+  })();
+
+  const sesiTampil = (
+    labFilter
+      ? sesiPraktikum.filter((s) => kunciLab(s) === labFilter)
+      : sesiPraktikum
+  ).sort(bandingkanSesiTerbaru);
 
   const renderSesi = (session: Sesi) => {
     const data = rekap.get(session.id);
@@ -327,6 +355,7 @@ export default function RekapScreen() {
       onPress={() => {
         setPraktikum(p.nama);
         setTerbuka(null);
+        setLabFilter(null);
       }}
       style={({ pressed }) => [
         styles.recapCard,
@@ -398,7 +427,43 @@ export default function RekapScreen() {
         />
       );
     }
-    return <View style={styles.recapList}>{sesiPraktikum.map(renderSesi)}</View>;
+    return (
+      <>
+        <View style={styles.filterBlock}>
+          <Text style={[styles.filterLabel, { color: themeColors.textMuted }]}>
+            {t('asprak.filterLabLabel')}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+          >
+            <FilterChip
+              label={t('asprak.filterAllLab')}
+              aktif={labFilter === null}
+              onPress={() => setLabFilter(null)}
+            />
+            {opsiLab.map((lab) => (
+              <FilterChip
+                key={lab.id}
+                label={lab.nama}
+                aktif={labFilter === lab.id}
+                onPress={() => setLabFilter(lab.id)}
+              />
+            ))}
+          </ScrollView>
+        </View>
+
+        {sesiTampil.length === 0 ? (
+          <EmptyState
+            judul={t('asprak.emptyFilterTitle')}
+            pesan={t('asprak.emptyFilterBody')}
+          />
+        ) : (
+          <View style={styles.recapList}>{sesiTampil.map(renderSesi)}</View>
+        )}
+      </>
+    );
   };
 
   return (
@@ -494,6 +559,19 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: colors.textSecondary,
     marginTop: 5,
+  },
+  filterBlock: {
+    gap: spacing.s2,
+  },
+  filterLabel: {
+    ...type.micro,
+    letterSpacing: 1.05,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s2,
+    paddingRight: spacing.s4,
   },
   recapList: {
     gap: 10,
