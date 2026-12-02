@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { totalPesertaSesi } from '@/components/asisten/ringkasanPresensi';
 import { SinkronGuard } from '@/components/asisten/SyncState';
 import { useAksiSesi } from '@/components/asisten/useAksiSesi';
 import { useSesiAsprak } from '@/components/asisten/useSesiAsprak';
@@ -16,7 +17,14 @@ import { colors, layout, spacing, type } from '@/theme/tokens';
 export default function SesiAsistenScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { currentUser, getKehadiranSesi, getIzinSesi, retrySync } = useSession();
+  const {
+    currentUser,
+    users,
+    keanggotaanLab,
+    getKehadiranSesi,
+    getIzinSesi,
+    retrySync,
+  } = useSession();
   const { sesiSaya } = useSesiAsprak();
   const { themeColors } = usePreferences();
   const { mulai, sheet } = useAksiSesi();
@@ -76,7 +84,7 @@ export default function SesiAsistenScreen() {
                       session={{ ...s, status: statusEfektif(s) }}
                       assistant
                       attendance={hadir}
-                      attendanceTotal={s.kapasitas ?? 32}
+                      attendanceTotal={totalPesertaSesi(s, users, keanggotaanLab)}
                       pendingIzinCount={pendingIzin}
                       onPress={() => bukaDetail(s.id)}
                     />

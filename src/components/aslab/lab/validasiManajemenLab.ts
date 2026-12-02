@@ -216,17 +216,50 @@ export function cariUserTerdaftar(
   users: User[],
   nimInput: string,
   emailInput: string,
+  peranTarget?: Keanggotaan['peran'],
 ): User | null {
   const nim = nimInput.trim();
   const email = emailInput.trim().toLowerCase();
+  const peranAkun =
+    peranTarget === 'praktikan'
+      ? 'praktikan'
+      : peranTarget === 'asprak'
+        ? 'asisten'
+        : null;
+
+  const pilihPrioritas = (daftar: User[]): User | null => {
+    if (daftar.length === 0) return null;
+    if (peranAkun) {
+      const sesuai = daftar.find((u) => u.peran === peranAkun);
+      if (sesuai) return sesuai;
+    }
+    return daftar[0];
+  };
+
+  if (email && nim) {
+    const exactBoth = users.filter(
+      (u) =>
+        (u.email ?? '').trim().toLowerCase() === email &&
+        (u.nim ?? '').trim() === nim,
+    );
+    const ketemuBoth = pilihPrioritas(exactBoth);
+    if (ketemuBoth) return ketemuBoth;
+  }
+
   if (email) {
-    const byEmail = users.find((u) => (u.email ?? '').trim().toLowerCase() === email);
-    if (byEmail) return byEmail;
+    const byEmail = users.filter(
+      (u) => (u.email ?? '').trim().toLowerCase() === email,
+    );
+    const ketemuEmail = pilihPrioritas(byEmail);
+    if (ketemuEmail) return ketemuEmail;
   }
+
   if (nim) {
-    const byNim = users.find((u) => (u.nim ?? '').trim() === nim);
-    if (byNim) return byNim;
+    const byNim = users.filter((u) => (u.nim ?? '').trim() === nim);
+    const ketemuNim = pilihPrioritas(byNim);
+    if (ketemuNim) return ketemuNim;
   }
+
   return null;
 }
 
@@ -309,7 +342,7 @@ export function evaluasiBarisAnggota(
 
   // Cek apakah NIM/email sudah terdaftar di koleksi users
   if (users.length > 0) {
-    const user = cariUserTerdaftar(users, nim, email);
+    const user = cariUserTerdaftar(users, nim, email, peranTarget);
     if (!user) {
       return { status: 'belum-terdaftar', alasanKode: null, matchedUser: null };
     }

@@ -43,16 +43,55 @@ const NAMA_FILE_TEMPLATE: Record<JenisTemplateCsv, string> = {
   asprak: 'template-bulk-asprak-tapin.csv',
 };
 
+export interface ContohBarisAnggotaCsv {
+  nim?: string;
+  email?: string;
+  nama?: string;
+}
+
+function escapeCsvCell(val: string): string {
+  const bersih = val.replace(/\r?\n/g, ' ').trim();
+  if (bersih.includes(',') || bersih.includes('"')) {
+    return `"${bersih.replace(/"/g, '""')}"`;
+  }
+  return bersih;
+}
+
 /**
  * Menghasilkan dan membagikan/mengunduh file template CSV terpisah untuk
  * Bulk Lab, Bulk Praktikan, atau Bulk Asprak.
+ * Bila `contohAnggota` diberikan (data user terdaftar aktual), template diisi
+ * dari akun nyata agar langsung valid saat diimpor kembali.
  */
-export async function unduhTemplateCsv(jenis: JenisTemplateCsv): Promise<{
+export async function unduhTemplateCsv(
+  jenis: JenisTemplateCsv,
+  contohAnggota?: ContohBarisAnggotaCsv[],
+): Promise<{
   ok: boolean;
   fileName: string;
 }> {
   const fileName = NAMA_FILE_TEMPLATE[jenis];
-  const isi = KONTEN_TEMPLATE[jenis];
+  let isi = KONTEN_TEMPLATE[jenis];
+
+  if (
+    (jenis === 'praktikan' || jenis === 'asprak') &&
+    contohAnggota &&
+    contohAnggota.length > 0
+  ) {
+    const barisData = contohAnggota
+      .filter((u) => Boolean((u.nim ?? '').trim() || (u.email ?? '').trim()))
+      .slice(0, jenis === 'asprak' ? 2 : 5)
+      .map((u) =>
+        [
+          escapeCsvCell(u.nim ?? ''),
+          escapeCsvCell(u.email ?? ''),
+          escapeCsvCell(u.nama ?? ''),
+        ].join(','),
+      );
+    if (barisData.length > 0) {
+      isi = ['nim,email,nama', ...barisData].join('\n');
+    }
+  }
 
   try {
     if (Platform.OS === 'web') {

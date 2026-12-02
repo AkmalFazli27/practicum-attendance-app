@@ -16,6 +16,7 @@ import { useSession } from '@/context/SessionContext';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
 import { titikJam } from '@/utils/format';
+import { totalPesertaSesi } from './ringkasanPresensi';
 import { SinkronGuard } from './SyncState';
 import { useSesiAsprak } from './useSesiAsprak';
 import { useStatusSesi } from './useStatusSesi';
@@ -23,7 +24,14 @@ import { useStatusSesi } from './useStatusSesi';
 export function BerandaAsisten() {
   const { t } = useTranslation();
   const router = useRouter();
-  const { currentUser, getKehadiranSesi, getIzinSesi, retrySync } = useSession();
+  const {
+    currentUser,
+    users,
+    keanggotaanLab,
+    getKehadiranSesi,
+    getIzinSesi,
+    retrySync,
+  } = useSession();
   const { sesiSaya } = useSesiAsprak();
   const { themeColors } = usePreferences();
   const { statusEfektif } = useStatusSesi();
@@ -42,11 +50,19 @@ export function BerandaAsisten() {
     router.push({ pathname: '/(asisten)/sesi/[id]', params: { id } } as any);
 
   const hadirSesiAktif = sesiAktif ? getKehadiranSesi(sesiAktif.id).length : 0;
-  const kapasitasAktif = sesiAktif?.kapasitas ?? 32;
-  const persenAktif = Math.min(
-    100,
-    Math.max(Math.round((hadirSesiAktif / kapasitasAktif) * 100), 12),
-  );
+  const kapasitasAktif = sesiAktif
+    ? totalPesertaSesi(sesiAktif, users, keanggotaanLab)
+    : 0;
+  const persenAktif =
+    kapasitasAktif > 0
+      ? Math.min(
+          100,
+          Math.max(
+            Math.round((hadirSesiAktif / kapasitasAktif) * 100),
+            hadirSesiAktif > 0 ? 12 : 0,
+          ),
+        )
+      : 0;
 
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
@@ -199,7 +215,7 @@ export function BerandaAsisten() {
                     session={{ ...item, status: statusEfektif(item) }}
                     assistant
                     attendance={hadirCount}
-                    attendanceTotal={item.kapasitas ?? 32}
+                    attendanceTotal={totalPesertaSesi(item, users, keanggotaanLab)}
                     pendingIzinCount={pendingIzin}
                     onPress={() => bukaDetail(item.id)}
                   />

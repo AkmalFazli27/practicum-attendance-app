@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -27,6 +27,11 @@ import {
   type ItemReviewTampil,
 } from '@/components/aslab/lab/ImportReviewList';
 import {
+  SimpanKelasModal,
+  type FaseSimpanKelas,
+} from '@/components/aslab/lab/SimpanKelasModal';
+import {
+  cariBentrokJadwalKelasRutin,
   DAFTAR_HARI_EN,
   DAFTAR_HARI_ID,
   useAslabStore,
@@ -115,9 +120,17 @@ export default function BulkLabScreen() {
   const { t } = useLabI18n();
   const styles = useMemo(() => buatGaya(themeColors), [themeColors]);
 
-  const { currentUser } = useSession();
-  const { mataKuliahList, ruanganLabs, kelasList, buatKelasBaru } =
+  const { currentUser, users } = useSession();
+  const { mataKuliahList, ruanganLabs, kelasList, sesiAll, buatKelasBaru } =
     useAslabStore();
+
+  const poolAsprak = useMemo(
+    () =>
+      users
+        .filter((u) => u.peran === 'asisten')
+        .sort((a, b) => a.nama.localeCompare(b.nama)),
+    [users],
+  );
 
   const mkOptions = useMemo<DropdownOption[]>(
     () =>
@@ -132,17 +145,83 @@ export default function BulkLabScreen() {
   const [mataKuliah, setMataKuliah] = useState<string>(
     mataKuliahList[0]?.nama ?? '',
   );
+  const [asprak1Id, setAsprak1Id] = useState<string>('');
+  const [asprak2Id, setAsprak2Id] = useState<string>('');
   const [namaFile, setNamaFile] = useState<string | null>(null);
   const [barisCsv, setBarisCsv] = useState<BarisReviewKelasCsv[]>([]);
   const [errorCsv, setErrorCsv] = useState<string | null>(null);
   const [menyimpan, setMenyimpan] = useState(false);
   const [hasilSimpan, setHasilSimpan] = useState<HasilBulk | null>(null);
+  const [modalFase, setModalFase] = useState<FaseSimpanKelas>('idle');
+  const [progresSimpan, setProgresSimpan] = useState({
+    selesai: 0,
+    total: 0,
+    berhasil: 0,
+    gagal: 0,
+  });
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
+
+  const arahkanKeKelolaKelas = useCallback(
+    (mkTarget: string) => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      setModalFase('idle');
+      router.replace({
+        pathname: '/(aslab)/lab/kelola-kelas' as any,
+        params: { mk: mkTarget },
+      });
+    },
+    [router],
+  );
 
   useEffect(() => {
     if (!mataKuliah && mataKuliahList.length > 0) {
       setMataKuliah(mataKuliahList[0].nama);
     }
   }, [mataKuliah, mataKuliahList]);
+
+  useEffect(() => {
+    if (!asprak1Id && poolAsprak[0]) {
+      setAsprak1Id(poolAsprak[0].id);
+    }
+    if (!asprak2Id && poolAsprak[1]) {
+      setAsprak2Id(poolAsprak[1].id);
+    }
+  }, [asprak1Id, asprak2Id, poolAsprak]);
+
+  const asprak1Options = useMemo<DropdownOption[]>(
+    () =>
+      poolAsprak
+        .filter((u) => u.id !== asprak2Id)
+        .map((u) => ({
+          label: u.nama,
+          value: u.id,
+          subtitle: u.nim ?? u.email ?? '',
+        })),
+    [poolAsprak, asprak2Id],
+  );
+
+  const asprak2Options = useMemo<DropdownOption[]>(
+    () =>
+      poolAsprak
+        .filter((u) => u.id !== asprak1Id)
+        .map((u) => ({
+          label: u.nama,
+          value: u.id,
+          subtitle: u.nim ?? u.email ?? '',
+        })),
+    [poolAsprak, asprak1Id],
+  );
 
   const fields = useMemo<FieldDefinisiReview<KeyFieldKelas>[]>(
     () => [
@@ -265,9 +344,32 @@ export default function BulkLabScreen() {
         };
       }
 
+      const mkRule = mataKuliahList.find(
+        (m) => m.nama.trim().toLowerCase() === mkBersih.toLowerCase(),
+      );
+      const jmlPertemuan = mkRule?.jumlahPertemuan ?? 8;
+      const bentrokDb = cariBentrokJadwalKelasRutin(sesiAll, {
+        ruanganLabId: ruang!.id,
+        ruanganLabNama: ruang!.nama,
+        hariRutin: hariIdx!,
+        jamMulai,
+        jamSelesai,
+        tanggalMulai: b.tanggal_mulai.trim(),
+        jumlahPertemuan: jmlPertemuan,
+      });
+      if (bentrokDb) {
+        return {
+          status: 'invalid',
+          pesan: tx(
+            `Bentrok di ${ruang!.nama} (${bentrokDb.tanggal}) dengan ${bentrokDb.bentrok.namaPraktikum} ${bentrokDb.bentrok.kelas}`,
+            `Conflicts in ${ruang!.nama} (${bentrokDb.tanggal}) with ${bentrokDb.bentrok.namaPraktikum} ${bentrokDb.bentrok.kelas}`,
+          ),
+        };
+      }
+
       return { status: 'valid', ruang, hariIdx: hariIdx! };
     },
-    [mataKuliah, ruanganLabs, kelasList, isEn],
+    [mataKuliah, mataKuliahList, ruanganLabs, kelasList, sesiAll, isEn],
   );
 
   const itemsReview = useMemo<ItemReviewTampil<KeyFieldKelas>[]>(() => {
@@ -383,6 +485,19 @@ export default function BulkLabScreen() {
       return;
     }
 
+    const asprakTerpilih = Array.from(
+      new Set([asprak1Id, asprak2Id].filter(Boolean)),
+    );
+    if (asprakTerpilih.length !== 2) {
+      setErrorCsv(
+        tx(
+          'Pilih tepat 2 Asprak pengampu di Langkah 1 sebelum menyimpan.',
+          'Select 2 Asprak in Step 1 before saving.',
+        ),
+      );
+      return;
+    }
+
     const barisValid = barisCsv
       .filter((b) => b.diterima)
       .map((b) => ({ baris: b, ev: evaluasiBaris(b, barisCsv) }))
@@ -393,15 +508,25 @@ export default function BulkLabScreen() {
 
     if (barisValid.length === 0) return;
 
+    const mkTarget = mataKuliah.trim();
     setMenyimpan(true);
+    setModalFase('saving');
+    setProgresSimpan({
+      selesai: 0,
+      total: barisValid.length,
+      berhasil: 0,
+      gagal: 0,
+    });
+    // Beri jeda 1 frame agar overlay loading langsung ter-render sebelum proses tulis Firestore
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    let berhasil = 0;
+    const gagal: { baris: number; alasan: string }[] = [];
     try {
-      let berhasil = 0;
-      const gagal: { baris: number; alasan: string }[] = [];
-
-      for (const { baris, ev } of barisValid) {
+      for (let i = 0; i < barisValid.length; i += 1) {
+        const { baris, ev } = barisValid[i];
         const res = await buatKelasBaru(
           {
-            mataKuliah: mataKuliah.trim(),
+            mataKuliah: mkTarget,
             kodeKelas: baris.kode_kelas.trim(),
             ruanganLabId: ev.ruang!.id,
             hariRutin: ev.hariIdx!,
@@ -409,7 +534,7 @@ export default function BulkLabScreen() {
             jamSelesai: baris.jam_selesai.trim(),
             tanggalMulai: baris.tanggal_mulai.trim(),
           },
-          [],
+          asprakTerpilih,
           [],
         );
         if (res.ok) {
@@ -417,11 +542,30 @@ export default function BulkLabScreen() {
         } else {
           gagal.push({ baris: baris.nomorBaris, alasan: res.alasan });
         }
+        setProgresSimpan({
+          selesai: i + 1,
+          total: barisValid.length,
+          berhasil,
+          gagal: gagal.length,
+        });
       }
 
       setHasilSimpan({ berhasil, gagal });
       if (berhasil > 0) {
+        setModalFase('success');
         showToast(t('resultSuccessCount', { count: berhasil }));
+        redirectTimerRef.current = setTimeout(() => {
+          arahkanKeKelolaKelas(mkTarget);
+        }, 1400);
+      } else {
+        setModalFase('idle');
+        showToast(
+          gagal[0]?.alasan ??
+            tx(
+              'Tidak ada kelas yang berhasil disimpan.',
+              'No classes were saved.',
+            ),
+        );
       }
     } finally {
       setMenyimpan(false);
@@ -438,7 +582,10 @@ export default function BulkLabScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('cancel')}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(aslab)/lab/kelola-kelas' as any);
+          }}
           style={({ pressed }) => [
             styles.backBtn,
             pressed && styles.pressed,
@@ -457,6 +604,7 @@ export default function BulkLabScreen() {
         style={{ flex: 1 }}
       >
         <ScrollView
+          style={{ flex: 1 }}
           contentContainerStyle={[
             styles.content,
             { paddingBottom: Math.max(insets.bottom, spacing.s6) + spacing.s6 },
@@ -480,30 +628,54 @@ export default function BulkLabScreen() {
               }}
             />
 
-            <Tombol
-              variant="sekunder"
-              icon={<Download size={16} color={themeColors.textPrimary} />}
-              onPress={handleUnduhTemplate}
-            >
-              {t('downloadTemplate')}
-            </Tombol>
-          </View>
+            <DropdownSelect
+              label={tx('Asprak Pengampu 1 (Wajib)', 'Assistant 1 (Required)')}
+              value={asprak1Id}
+              placeholder={tx('Pilih asprak pertama…', 'Select first assistant…')}
+              options={asprak1Options}
+              disabled={menyimpan || asprak1Options.length === 0}
+              onSelect={(val) => {
+                setAsprak1Id(val);
+                if (errorCsv) setErrorCsv(null);
+              }}
+            />
 
-          {/* Langkah 2: Unggah File CSV */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>{t('step2Upload')}</Text>
-            <Tombol
-              variant="primer"
-              icon={<Upload size={16} color={themeColors.onPrimary} />}
-              disabled={menyimpan}
-              onPress={handlePilihCsv}
-            >
-              {namaFile ? t('replaceCsvBtn') : t('pickCsvBtn')}
-            </Tombol>
+            <DropdownSelect
+              label={tx('Asprak Pengampu 2 (Wajib)', 'Assistant 2 (Required)')}
+              value={asprak2Id}
+              placeholder={tx('Pilih asprak kedua…', 'Select second assistant…')}
+              options={asprak2Options}
+              disabled={menyimpan || asprak2Options.length === 0}
+              onSelect={(val) => {
+                setAsprak2Id(val);
+                if (errorCsv) setErrorCsv(null);
+              }}
+            />
+
+            <View style={styles.csvActionRow}>
+              <Tombol
+                variant="sekunder"
+                icon={<Download size={15} color={themeColors.textPrimary} />}
+                onPress={handleUnduhTemplate}
+                style={{ flex: 1 }}
+              >
+                {t('downloadTemplate')}
+              </Tombol>
+              <Tombol
+                variant="primer"
+                icon={<Upload size={15} color={themeColors.onPrimary} />}
+                disabled={menyimpan}
+                onPress={handlePilihCsv}
+                style={{ flex: 1 }}
+              >
+                {namaFile ? t('replaceCsvBtn') : t('pickCsvBtn')}
+              </Tombol>
+            </View>
+
             {namaFile ? (
               <View style={styles.fileInfoRow}>
-                <FileSpreadsheet size={16} color={themeColors.sesiDibukaFg} />
-                <Text style={styles.fileInfoText}>
+                <FileSpreadsheet size={15} color={themeColors.sesiDibukaFg} />
+                <Text style={styles.fileInfoText} numberOfLines={1}>
                   {t('pickedFileLabel', {
                     name: namaFile,
                     count: barisCsv.length,
@@ -528,6 +700,10 @@ export default function BulkLabScreen() {
               onTerimaSemuaValid={handleTerimaSemuaValid}
               onTolakSemua={handleTolakSemua}
               onUbahField={handleUbahField}
+              onHapusBaris={(id) => {
+                setHasilSimpan(null);
+                setBarisCsv((prev) => prev.filter((b) => b.id !== id));
+              }}
               onSimpan={handleSimpan}
               menyimpan={menyimpan}
               hasilSimpan={hasilSimpan}
@@ -535,6 +711,37 @@ export default function BulkLabScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <SimpanKelasModal
+        fase={modalFase}
+        judulLoading={tx('Menyimpan Kelas…', 'Saving Classes…')}
+        subLoading={tx(
+          `Memproses ${progresSimpan.selesai} dari ${progresSimpan.total} kelas (${mataKuliah.trim()})`,
+          `Processing ${progresSimpan.selesai} of ${progresSimpan.total} classes (${mataKuliah.trim()})`,
+        )}
+        persenProgress={
+          progresSimpan.total > 0
+            ? (progresSimpan.selesai / progresSimpan.total) * 100
+            : 15
+        }
+        judulSukses={tx(
+          `${progresSimpan.berhasil} Kelas Berhasil Dibuat!`,
+          `${progresSimpan.berhasil} Classes Created!`,
+        )}
+        subSukses={
+          progresSimpan.gagal > 0
+            ? tx(
+                `${mataKuliah.trim()} · ${progresSimpan.gagal} baris dilewati. Membuka daftar kelas…`,
+                `${mataKuliah.trim()} · ${progresSimpan.gagal} row(s) skipped. Opening class list…`,
+              )
+            : tx(
+                `${mataKuliah.trim()} · Sesi rutin otomatis terjadwal. Membuka daftar kelas…`,
+                `${mataKuliah.trim()} · Weekly sessions scheduled. Opening class list…`,
+              )
+        }
+        labelTombolSukses={tx('Lihat Daftar Kelas', 'View Class List')}
+        onLanjutSukses={() => arahkanKeKelolaKelas(mataKuliah.trim())}
+      />
     </View>
   );
 }
@@ -548,6 +755,10 @@ const buatGaya = (w: ThemeColors) =>
       justifyContent: 'space-between',
       paddingHorizontal: layout.screenPadding,
       paddingVertical: spacing.s3,
+      backgroundColor: w.background,
+      borderBottomWidth: 1,
+      borderBottomColor: w.border,
+      zIndex: 10,
     },
     backBtn: {
       width: 44,
@@ -582,6 +793,10 @@ const buatGaya = (w: ThemeColors) =>
       padding: spacing.s4,
       gap: spacing.s3,
     },
+    csvActionRow: {
+      flexDirection: 'row',
+      gap: spacing.s2,
+    },
     sectionWrap: { gap: spacing.s3 },
     sectionTitle: {
       ...type.cardTitle,
@@ -613,6 +828,84 @@ const buatGaya = (w: ThemeColors) =>
       ...type.caption,
       fontFamily: fontFamily.semibold,
       color: w.errorFg,
+    },
+    popupOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(15, 23, 42, 0.52)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.s5,
+    },
+    popupCard: {
+      width: '100%',
+      maxWidth: 340,
+      borderRadius: 28,
+      backgroundColor: w.surface,
+      borderWidth: 1,
+      borderColor: w.border,
+      paddingHorizontal: 24,
+      paddingVertical: 26,
+      alignItems: 'center',
+      gap: 10,
+    },
+    popupIconCircleLoading: {
+      width: 68,
+      height: 68,
+      borderRadius: radius.pill,
+      backgroundColor: w.primarySoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 4,
+    },
+    popupIconCircleSuccess: {
+      width: 72,
+      height: 72,
+      borderRadius: radius.pill,
+      backgroundColor: w.sesiDibukaBg,
+      borderWidth: 1.5,
+      borderColor: w.radiusInsideBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 4,
+    },
+    popupTitle: {
+      fontSize: 17,
+      fontFamily: fontFamily.bold,
+      color: w.textPrimary,
+      textAlign: 'center',
+    },
+    popupSub: {
+      ...type.caption,
+      color: w.textSecondary,
+      textAlign: 'center',
+      lineHeight: 18,
+    },
+    progressTrack: {
+      width: '100%',
+      height: 8,
+      borderRadius: radius.pill,
+      backgroundColor: w.surfaceMuted,
+      overflow: 'hidden',
+      marginTop: 4,
+    },
+    progressFill: {
+      height: '100%',
+      borderRadius: radius.pill,
+      backgroundColor: w.primary,
+    },
+    popupActionBtn: {
+      marginTop: 6,
+      width: '100%',
+      height: 46,
+      borderRadius: radius.pill,
+      backgroundColor: w.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    popupActionText: {
+      fontSize: 14,
+      fontFamily: fontFamily.bold,
+      color: w.onPrimary,
     },
     pressed: { opacity: 0.78 },
   });

@@ -39,6 +39,25 @@ export function idPraktikanSesi(
     .map((k) => k.uid);
 }
 
+/**
+ * Jumlah peserta praktikan terdaftar pada sesi (dipakai untuk tampilan hadir/total).
+ * Untuk sesi kelas nyata (`kelasId` terisi), menghitung praktikan terdaftar di kelas tsb
+ * agar tidak menampilkan kuota kapasitas default ruangan (40).
+ */
+export function totalPesertaSesi(
+  s: Sesi,
+  users: User[],
+  keanggotaanLab: Keanggotaan[],
+): number {
+  if (s.kelasId) {
+    return keanggotaanLab.filter(
+      (k) => k.labId === s.kelasId && k.peran === 'praktikan',
+    ).length;
+  }
+  const terdaftar = idPraktikanSesi(s, users, keanggotaanLab).length;
+  return terdaftar > 0 ? terdaftar : (s.kapasitas ?? 32);
+}
+
 export function hitungPresensiSesi(input: {
   sesi: Sesi;
   kehadiran: Kehadiran[];
