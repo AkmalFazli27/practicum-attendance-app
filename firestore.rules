@@ -166,7 +166,10 @@ service cloud.firestore {
         // Asprak: hanya buka/tutup sesi dan perbarui QR, dan hanya bila uid-nya ada di asprakIds.
         || (isAsprakSesi(resource.data)
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'qrToken', 'qrExpiresAt', 'dibukaOleh', 'ditutupOleh'])
+                 .hasOnly(['status', 'qrToken', 'qrExpiresAt', 'dibukaOleh', 'ditutupOleh', 'dibukaPada'])
+            && (!('dibukaPada' in request.resource.data.diff(resource.data).affectedKeys())
+                || (request.resource.data.dibukaPada is number
+                    && request.resource.data.dibukaPada > 0))
             && !(resource.data.status == 'SELESAI' && request.resource.data.status != 'SELESAI')
             && (!('dibukaOleh' in request.resource.data.diff(resource.data).affectedKeys())
                 || request.resource.data.dibukaOleh == request.auth.uid)
