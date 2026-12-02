@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Calendar,
@@ -67,6 +68,7 @@ const urutanJenis: Record<BarisPraktikan['kind'], number> = {
 export default function DetailSesiScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     currentUser,
@@ -227,12 +229,17 @@ export default function DetailSesiScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+      {/* Header sticky: tombol kembali tetap terlihat saat konten di-scroll */}
+      <View
+        style={[
+          styles.topHeader,
+          {
+            backgroundColor: themeColors.background,
+            borderBottomColor: themeColors.border,
+            paddingTop: insets.top + spacing.s2,
+          },
+        ]}
       >
-        {/* Tombol Kembali */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
@@ -249,7 +256,16 @@ export default function DetailSesiScreen() {
         >
           <ArrowLeft size={20} color={themeColors.textPrimary} />
         </Pressable>
+      </View>
 
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: spacing.s8 + insets.bottom },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {/* Kartu Info Utama Sesi */}
         <View
           style={[
@@ -611,8 +627,15 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: layout.screenPadding,
-    paddingTop: spacing.s5,
+    paddingTop: spacing.s4,
     paddingBottom: spacing.s8,
+  },
+  topHeader: {
+    paddingHorizontal: layout.screenPadding,
+    paddingBottom: spacing.s2,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   backBtn: {
     width: 44,
@@ -621,7 +644,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.s3,
   },
   heroCard: {
     padding: spacing.s4,
