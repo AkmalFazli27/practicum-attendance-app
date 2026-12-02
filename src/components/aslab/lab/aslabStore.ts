@@ -295,9 +295,10 @@ export function useAslabStore() {
         const asprakDariAnggota = keanggotaanLab
           .filter((a) => a.labId === k.id && a.peran === 'asprak')
           .map((a) => a.uid);
-        const asprakGabungan = Array.from(
-          new Set([...(k.asprakIds ?? []), ...asprakDariAnggota]),
-        );
+        const asprakGabungan =
+          asprakDariAnggota.length > 0
+            ? Array.from(new Set(asprakDariAnggota))
+            : Array.from(new Set(k.asprakIds ?? []));
         return {
           id: k.id,
           mataKuliah: k.mataKuliahNama,
@@ -376,6 +377,100 @@ export function useAslabStore() {
       });
     },
     [ruanganLabs, updateLab],
+  );
+
+  const tambahRuangLab = useCallback(
+    async (input: {
+      nama: string;
+      alamat: string;
+      lat: number;
+      lng: number;
+      radius: number;
+    }): Promise<
+      { ok: true; ruangId: string } | { ok: false; alasan: string }
+    > => {
+      const namaBersih = input.nama.trim();
+      const alamatBersih = input.alamat.trim();
+      if (!namaBersih) {
+        return { ok: false, alasan: 'Nama ruangan laboratorium wajib diisi.' };
+      }
+      if (!alamatBersih) {
+        return { ok: false, alasan: 'Gedung / alamat ruangan wajib diisi.' };
+      }
+      const duplikat = ruanganLabs.some(
+        (r) => r.nama.trim().toLowerCase() === namaBersih.toLowerCase(),
+      );
+      if (duplikat) {
+        return {
+          ok: false,
+          alasan: `Ruangan "${namaBersih}" sudah terdaftar. Gunakan nama lain.`,
+        };
+      }
+      if (
+        !Number.isFinite(input.lat) ||
+        !Number.isFinite(input.lng) ||
+        input.lat < -90 ||
+        input.lat > 90 ||
+        input.lng < -180 ||
+        input.lng > 180
+      ) {
+        return {
+          ok: false,
+          alasan: 'Koordinat lokasi (latitude/longitude) tidak valid.',
+        };
+      }
+      const radiusBulat = Math.round(Number(input.radius));
+      if (!Number.isFinite(radiusBulat) || radiusBulat <= 0) {
+        return {
+          ok: false,
+          alasan: 'Radius presensi harus angka lebih dari 0 meter.',
+        };
+      }
+      const res = await createLab({
+        nama: namaBersih,
+        alamat: alamatBersih,
+        lat: input.lat,
+        lng: input.lng,
+        radius: radiusBulat,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          alasan:
+            res.alasan === 'DATA_TIDAK_VALID'
+              ? 'Data ruangan tidak valid atau nama ruangan sudah ada.'
+              : `Gagal menambah ruangan (${res.alasan}).`,
+        };
+      }
+      return { ok: true, ruangId: res.labId };
+    },
+    [ruanganLabs, createLab],
+  );
+
+  const hapusRuangLab = useCallback(
+    async (
+      ruangId: string,
+    ): Promise<{ ok: true } | { ok: false; alasan: string }> => {
+      const dipakaiKelas = kelasList.find((k) => k.ruanganLabId === ruangId);
+      if (dipakaiKelas) {
+        return {
+          ok: false,
+          alasan: `Ruangan masih dipakai oleh kelas ${dipakaiKelas.namaKelas}. Pindahkan ruangan kelas tersebut terlebih dahulu.`,
+        };
+      }
+      const dipakaiSesi = sesiAll.find((s) => s.labId === ruangId);
+      if (dipakaiSesi) {
+        return {
+          ok: false,
+          alasan: `Ruangan masih dipakai oleh sesi ${dipakaiSesi.namaPraktikum} ${dipakaiSesi.kelas} (${dipakaiSesi.tanggal}).`,
+        };
+      }
+      const ok = await deleteLab(ruangId);
+      return ok
+        ? { ok: true }
+        : { ok: false, alasan: 'Gagal menghapus ruangan laboratorium.' };
+    },
+    [kelasList, sesiAll, deleteLab],
   );
 
   // Menulis sesi rutin ke Firestore: yang baru dibuat sekaligus, yang masih
@@ -1083,6 +1178,8 @@ export function useAslabStore() {
     keanggotaanAll,
     sesiAll,
     simpanRadiusRuang,
+    tambahRuangLab,
+    hapusRuangLab,
     simpanMataKuliah,
     hapusMataKuliah,
     buatKelasBaru,
