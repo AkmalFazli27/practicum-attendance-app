@@ -32,6 +32,7 @@ type RingkasanPraktikum = {
   sesi: Sesi[];
   hadir: number;
   menunggu: number;
+  mendatang: number;
 };
 
 /** Kunci filter memakai id, dengan fallback nama untuk data lama tanpa id. */
@@ -88,9 +89,20 @@ export default function RekapScreen() {
     setLabFilter(null);
   }, [params.sesiId, params.t, sesiSaya]);
 
+  // Rekap hanya mengambil sesi yang sudah selesai atau sedang dibuka.
+  // Sesi TERJADWAL belum bisa presensi, jadi tidak dihitung sebagai alpha.
+  const sesiRekap = useMemo(
+    () =>
+      sesiSaya.filter((s) => {
+        const status = getStatusEfektif(s);
+        return status === 'SELESAI' || status === 'DIBUKA';
+      }),
+    [sesiSaya, getStatusEfektif],
+  );
+
   const rekap = useMemo(() => {
     return new Map<string, RekapSesi>(
-      sesiSaya.map((s) => {
+      sesiRekap.map((s) => {
         const hadirSesi = kehadiran.filter((k) => k.sesiId === s.id);
         const daftarIzin = izin.filter((i) => i.sesiId === s.id);
 
@@ -119,7 +131,7 @@ export default function RekapScreen() {
         ] as const;
       }),
     );
-  }, [sesiSaya, users, kehadiran, izin, keanggotaanLab, getStatusEfektif]);
+  }, [sesiRekap, users, kehadiran, izin, keanggotaanLab, getStatusEfektif]);
 
   const daftarPraktikum = useMemo(() => {
     const peta = new Map<string, RingkasanPraktikum>();
@@ -130,10 +142,17 @@ export default function RekapScreen() {
         sesi: [],
         hadir: 0,
         menunggu: 0,
+        mendatang: 0,
       };
-      ada.sesi.push(s);
-      ada.hadir += data?.hadir ?? 0;
-      ada.menunggu += data?.menunggu ?? 0;
+      if (data) {
+        ada.sesi.push(s);
+        ada.hadir += data.hadir;
+        ada.menunggu += data.menunggu;
+      } else {
+        // Sesi yang belum dihitung rekap (TERJADWAL) tetap ditampilkan
+        // sebagai "akan datang" agar praktikumnya tidak hilang dari daftar.
+        ada.mendatang += 1;
+      }
       peta.set(s.namaPraktikum, ada);
     }
     return Array.from(peta.values()).sort((a, b) => a.nama.localeCompare(b.nama));
@@ -151,13 +170,13 @@ export default function RekapScreen() {
   };
 
   const belumAdaData = sesiSaya.length === 0;
-  const sesiPraktikum = praktikum
+  const sesiPraktikumSemua = praktikum
     ? sesiSaya.filter((s) => s.namaPraktikum === praktikum)
     : [];
 
   const opsiLab = (() => {
     const peta = new Map<string, string>();
-    sesiPraktikum.forEach((s) => {
+    sesiPraktikumSemua.forEach((s) => {
       const kunci = kunciLab(s);
       if (kunci && !peta.has(kunci)) peta.set(kunci, s.lab || kunci);
     });
@@ -166,17 +185,29 @@ export default function RekapScreen() {
     );
   })();
 
+  const sesiPraktikum = sesiPraktikumSemua.filter((s) => rekap.has(s.id));
+  const sesiMendatang = sesiPraktikumSemua.filter(
+    (s) => getStatusEfektif(s) === 'TERJADWAL',
+  );
+
   const sesiTampil = (
     labFilter
       ? sesiPraktikum.filter((s) => kunciLab(s) === labFilter)
       : sesiPraktikum
   ).sort(bandingkanSesiTerbaru);
 
+  const sesiMendatangTampil = (
+    labFilter
+      ? sesiMendatang.filter((s) => kunciLab(s) === labFilter)
+      : sesiMendatang
+  ).sort((a, b) => waktuMulaiMs(a) - waktuMulaiMs(b));
+
   const renderSesi = (session: Sesi) => {
     const data = rekap.get(session.id);
     if (!data) return null;
     const tile = getTileTanggal(session.tanggal);
     const sedangBuka = terbuka === session.id;
+    const berlangsung = getStatusEfektif(session) === 'DIBUKA';
 
     return (
       <View
@@ -221,12 +252,31 @@ export default function RekapScreen() {
           </View>
 
           <View style={styles.recapMain}>
-            <Text
-              style={[styles.recapName, { color: themeColors.textPrimary }]}
-              numberOfLines={1}
-            >
-              {session.kelas} · {session.lab}
-            </Text>
+            <View style={styles.recapNameRow}>
+              <Text
+                style={[styles.recapName, { color: themeColors.textPrimary }]}
+                numberOfLines={1}
+              >
+                {session.kelas} · {session.lab}
+              </Text>
+              {berlangsung && (
+                <View
+                  style={[
+                    styles.statusBadge,
+                    { backgroundColor: themeColors.sesiDibukaBg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusBadgeText,
+                      { color: themeColors.sesiDibukaFg },
+                    ]}
+                  >
+                    {t('asprak.recapOngoingBadge')}
+                  </Text>
+                </View>
+              )}
+            </View>
             <Text
               style={[styles.recapMeta, { color: themeColors.textMuted }]}
               numberOfLines={1}
@@ -358,6 +408,75 @@ export default function RekapScreen() {
     );
   };
 
+  const renderMendatang = (session: Sesi) => {
+    const tile = getTileTanggal(session.tanggal);
+
+    return (
+      <View
+        key={session.id}
+        style={[
+          styles.recapCard,
+          styles.upcomingCard,
+          {
+            backgroundColor: themeColors.surface,
+            borderColor: themeColors.border,
+          },
+        ]}
+      >
+        <View style={styles.recapRow}>
+          <View
+            style={[
+              styles.recapDateTile,
+              { backgroundColor: themeColors.surfaceMuted },
+            ]}
+          >
+            <Text
+              style={[styles.recapDateDay, { color: themeColors.textSecondary }]}
+            >
+              {tile.hari}
+            </Text>
+            <Text
+              style={[styles.recapDateMonth, { color: themeColors.textMuted }]}
+            >
+              {tile.bulan}
+            </Text>
+          </View>
+
+          <View style={styles.recapMain}>
+            <Text
+              style={[styles.recapName, { color: themeColors.textPrimary }]}
+              numberOfLines={1}
+            >
+              {session.kelas} · {session.lab}
+            </Text>
+            <Text
+              style={[styles.recapMeta, { color: themeColors.textMuted }]}
+              numberOfLines={1}
+            >
+              {titikJam(session.jamMulai)}–{titikJam(session.jamSelesai)}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.statusBadge,
+              { backgroundColor: themeColors.sesiTerjadwalBg },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusBadgeText,
+                { color: themeColors.sesiTerjadwalFg },
+              ]}
+            >
+              {t('asprak.recapUpcomingBadge')}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
   const renderPraktikum = (p: RingkasanPraktikum) => (
     <Pressable
       key={p.nama}
@@ -390,7 +509,12 @@ export default function RekapScreen() {
           style={[styles.recapMeta, { color: themeColors.textMuted }]}
           numberOfLines={1}
         >
-          {t('asprak.recapSessionMeta', { count: p.sesi.length })}
+          {p.sesi.length > 0
+            ? t('asprak.recapSessionMeta', { count: p.sesi.length })
+            : t('asprak.recapUpcomingMeta', { count: p.mendatang })}
+          {p.sesi.length > 0 && p.mendatang > 0
+            ? ` · ${t('asprak.recapUpcomingMeta', { count: p.mendatang })}`
+            : ''}
           {p.menunggu > 0
             ? t('asprak.recapPendingMeta', { count: p.menunggu })
             : ''}
@@ -430,7 +554,7 @@ export default function RekapScreen() {
       return <View style={styles.recapList}>{daftarPraktikum.map(renderPraktikum)}</View>;
     }
 
-    if (sesiPraktikum.length === 0) {
+    if (sesiPraktikumSemua.length === 0) {
       return (
         <EmptyState
           judul={t('asprak.sessionNotFound')}
@@ -467,11 +591,24 @@ export default function RekapScreen() {
 
         {sesiTampil.length === 0 ? (
           <EmptyState
-            judul={t('asprak.emptyFilterTitle')}
-            pesan={t('asprak.emptyFilterBody')}
+            judul={t('asprak.recapNoCountedTitle')}
+            pesan={t('asprak.recapNoCountedBody')}
           />
         ) : (
           <View style={styles.recapList}>{sesiTampil.map(renderSesi)}</View>
+        )}
+
+        {sesiMendatangTampil.length > 0 && (
+          <View style={styles.upcomingBlock}>
+            <Text
+              style={[styles.sectionLabel, { color: themeColors.textMuted }]}
+            >
+              {t('asprak.recapUpcomingHeading')}
+            </Text>
+            <View style={styles.recapList}>
+              {sesiMendatangTampil.map(renderMendatang)}
+            </View>
+          </View>
         )}
       </>
     );
@@ -584,6 +721,13 @@ const styles = StyleSheet.create({
     gap: spacing.s2,
     paddingRight: spacing.s4,
   },
+  upcomingBlock: {
+    gap: spacing.s2,
+  },
+  sectionLabel: {
+    ...type.micro,
+    letterSpacing: 1.05,
+  },
   recapList: {
     gap: 10,
   },
@@ -623,10 +767,31 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
+  recapNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s2,
+  },
   recapName: {
     ...type.bodyStrong,
     fontFamily: fontFamily.bold,
     color: colors.textPrimary,
+    flexShrink: 1,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    flexShrink: 0,
+  },
+  statusBadgeText: {
+    ...type.micro,
+    fontFamily: fontFamily.bold,
+  },
+  upcomingCard: {
+    borderStyle: 'dashed',
   },
   recapMeta: {
     ...type.caption,
