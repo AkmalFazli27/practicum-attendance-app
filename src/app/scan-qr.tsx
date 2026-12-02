@@ -751,7 +751,10 @@ export default function ScanQrScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isEn ? 'Back' : 'Kembali'}
-            onPress={() => router.back()}
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/');
+            }}
             style={({ pressed }) => [
               styles.permBackBtn,
               {
@@ -837,7 +840,10 @@ export default function ScanQrScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isEn ? 'Back' : 'Kembali'}
-            onPress={() => router.back()}
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/');
+            }}
             style={({ pressed }) => [
               styles.circleGlassBtn,
               pressed && styles.pressed,

@@ -84,23 +84,45 @@ export default function DetailSesiPraktikan() {
         <View
           style={[
             styles.topHeader,
-            { borderBottomColor: themeColors.border },
+            {
+              backgroundColor: themeColors.background,
+              borderBottomColor: themeColors.border,
+            },
           ]}
         >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('common.back')}
-            onPress={() => router.back()}
-            style={[
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/(praktikan)/(tabs)/jadwal' as any);
+            }}
+            style={({ pressed }) => [
               styles.iconBtn,
               {
                 borderColor: themeColors.border,
-                backgroundColor: themeColors.surface,
+                backgroundColor: pressed
+                  ? themeColors.surfaceMuted
+                  : themeColors.surface,
               },
             ]}
           >
             <ArrowLeft size={20} color={themeColors.textPrimary} />
           </Pressable>
+          <View style={styles.headerCenter}>
+            <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
+              {t('sesiDetail.kicker')}
+            </Text>
+            <Text
+              style={[styles.headerTitle, { color: themeColors.textPrimary }]}
+              numberOfLines={1}
+            >
+              {loading
+                ? t('sesiDetail.loadingTitle')
+                : t('sesiDetail.notFoundTitle')}
+            </Text>
+          </View>
+          <View style={styles.headerSpacer} />
         </View>
         <View style={styles.emptyWrap}>
           <EmptyState
@@ -198,12 +220,21 @@ export default function DetailSesiPraktikan() {
     >
       {/* Sheet-style Header */}
       <View
-        style={[styles.topHeader, { borderBottomColor: themeColors.border }]}
+        style={[
+          styles.topHeader,
+          {
+            backgroundColor: themeColors.background,
+            borderBottomColor: themeColors.border,
+          },
+        ]}
       >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.back')}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(praktikan)/(tabs)/jadwal' as any);
+          }}
           style={({ pressed }) => [
             styles.iconBtn,
             {
@@ -233,6 +264,7 @@ export default function DetailSesiPraktikan() {
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: Math.max(insets.bottom + spacing.s6, spacing.s8) },

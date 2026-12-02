@@ -156,7 +156,10 @@ export default function NotifikasiScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('common.back')}
-            onPress={() => router.back()}
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/');
+            }}
             style={({ pressed }) => [
               styles.backHit,
               {
@@ -202,6 +205,7 @@ export default function NotifikasiScreen() {
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={[
           styles.scrollContent,
           items.length === 0 && styles.scrollEmpty,

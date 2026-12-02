@@ -22,7 +22,10 @@ import {
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
-import { idPraktikanSesi } from '@/components/asisten/ringkasanPresensi';
+import {
+  idPraktikanSesi,
+  totalPesertaSesi,
+} from '@/components/asisten/ringkasanPresensi';
 import { ErrorBlock, LoadingBlock } from '@/components/asisten/SyncState';
 import { useSesiAsprak } from '@/components/asisten/useSesiAsprak';
 import { EmptyState, FilterChip, Tombol } from '@/components/ui';
@@ -88,9 +91,6 @@ export default function RekapScreen() {
   const [terbuka, setTerbuka] = useState<string | null>(null);
   // Filter lab hanya berlaku di level 2 (setelah praktikum dipilih).
   const [labFilter, setLabFilter] = useState<string | null>(null);
-  // Garis pemisah header sticky hanya muncul setelah konten tergulung.
-  const [sudahScroll, setSudahScroll] = useState(false);
-
   // Tombol back fisik Android: dari level 2 kembali ke level 1,
   // bukan keluar dari tab Rekap.
   useFocusEffect(
@@ -100,7 +100,6 @@ export default function RekapScreen() {
         setPraktikum(null);
         setTerbuka(null);
         setLabFilter(null);
-        setSudahScroll(false);
         return true;
       });
       return () => sub.remove();
@@ -198,7 +197,6 @@ export default function RekapScreen() {
     setPraktikum(null);
     setTerbuka(null);
     setLabFilter(null);
-    setSudahScroll(false);
   };
 
   const belumAdaData = sesiSaya.length === 0;
@@ -359,7 +357,7 @@ export default function RekapScreen() {
                   <Text
                     style={[styles.statSub, { color: themeColors.textMuted }]}
                   >
-                    /{session.kapasitas ?? 32}
+                    /{totalPesertaSesi(session, users, keanggotaanLab)}
                   </Text>
                 </Text>
                 <Text
@@ -648,58 +646,70 @@ export default function RekapScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
-      {praktikum !== null && (
-        <View
-          style={[
-            styles.stickyHeader,
-            {
-              backgroundColor: themeColors.background,
-              borderBottomColor: themeColors.border,
-              borderBottomWidth: sudahScroll ? 1 : 0,
-            },
-          ]}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('asprak.recapBackAria')}
-            onPress={kembaliKePraktikum}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.iconBack,
-              {
+      <View
+        style={[
+          styles.stickyHeader,
+          {
+            backgroundColor: themeColors.background,
+            borderBottomColor: themeColors.border,
+          },
+        ]}
+      >
+        {praktikum !== null ? (
+          <View style={styles.detailHeaderRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('asprak.recapBackAria')}
+              onPress={kembaliKePraktikum}
+              style={({ pressed }) => [
+                styles.backBtn,
+                {
                   borderColor: themeColors.border,
                   backgroundColor: pressed
                     ? themeColors.surfaceMuted
                     : themeColors.surface,
                 },
               ]}
-          >
-            <ArrowLeft size={20} color={themeColors.textPrimary} />
-          </Pressable>
-        </View>
-      )}
+            >
+              <ArrowLeft size={20} color={themeColors.textPrimary} />
+            </Pressable>
+            <View style={styles.detailHeaderCopy}>
+              <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
+                {t('asprak.recapBackAll')}
+              </Text>
+              <Text
+                style={[styles.detailTitle, { color: themeColors.textPrimary }]}
+                numberOfLines={1}
+              >
+                {praktikum}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.pageTitle}>
+            <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
+              MONITOR
+            </Text>
+            <Text style={[styles.h1, { color: themeColors.textPrimary }]}>
+              {t('asprak.recapTitle')}
+            </Text>
+            <Text style={[styles.sub, { color: themeColors.textSecondary }]}>
+              {t('asprak.recapSubList')}
+            </Text>
+          </View>
+        )}
+      </View>
+
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
-        onScroll={(e) => {
-          const lewat = e.nativeEvent.contentOffset.y > 4;
-          setSudahScroll((prev) => (prev === lewat ? prev : lewat));
-        }}
-        scrollEventThrottle={16}
       >
-        <View style={styles.pageTitle}>
-          <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
-            MONITOR
+        {praktikum !== null ? (
+          <Text style={[styles.detailSub, { color: themeColors.textSecondary }]}>
+            {t('asprak.recapSubDetail')}
           </Text>
-          <Text style={[styles.h1, { color: themeColors.textPrimary }]}>
-            {praktikum ?? t('asprak.recapTitle')}
-          </Text>
-          <Text style={[styles.sub, { color: themeColors.textSecondary }]}>
-            {praktikum
-              ? t('asprak.recapSubDetail')
-              : t('asprak.recapSubList')}
-          </Text>
-        </View>
+        ) : null}
 
         {renderIsi()}
       </ScrollView>
@@ -712,33 +722,56 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  stickyHeader: {
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing.s3,
+    paddingBottom: spacing.s3,
+    borderBottomWidth: 1,
+    zIndex: 10,
+  },
+  detailHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s3,
+  },
+  detailHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  detailTitle: {
+    ...type.h2,
+    color: colors.textPrimary,
+  },
+  detailSub: {
+    ...type.caption,
+    color: colors.textSecondary,
+    marginBottom: -spacing.s2,
+  },
+  scroll: {
+    flex: 1,
+  },
   content: {
     paddingHorizontal: layout.screenPadding,
-    paddingTop: spacing.s5,
+    paddingTop: spacing.s4,
     paddingBottom: layout.tabContentBottomPadding,
     gap: spacing.s5,
   },
   pageTitle: {
     gap: 2,
   },
-  stickyHeader: {
-    paddingHorizontal: layout.screenPadding,
-    paddingVertical: spacing.s2,
-    alignItems: 'flex-start',
-  },
-  iconBack: {
+  backBtn: {
     width: 44,
     height: 44,
-    borderRadius: 13,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 13,
+    borderWidth: 1,
   },
   kicker: {
     ...type.micro,
     color: colors.textMuted,
     letterSpacing: 1.15,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   h1: {
     ...type.h1,
@@ -747,7 +780,7 @@ const styles = StyleSheet.create({
   sub: {
     ...type.caption,
     color: colors.textSecondary,
-    marginTop: 5,
+    marginTop: 4,
   },
   filterBlock: {
     gap: spacing.s2,
