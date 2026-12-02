@@ -277,8 +277,8 @@ const en: TranslationResources = {
     requestLeaveCta: 'Unable to attend? Request leave',
   },
   asprak: {
-    panelKicker: 'Assistant panel,',
-    panelSub: 'Manage sessions and monitor today’s attendance.',
+    panelKicker: 'Hello,',
+    panelSub: 'Monitor attendance and manage today’s session openings',
     statActiveSessions: 'Active sessions',
     statTotalPresent: 'Total present',
     ongoingKicker: 'IN PROGRESS',
