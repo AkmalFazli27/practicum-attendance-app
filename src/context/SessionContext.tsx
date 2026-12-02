@@ -298,6 +298,7 @@ function mapSesi(id: string, d: Record<string, any>): Sesi {
     pertemuanKe: typeof d.pertemuanKe === 'number' ? d.pertemuanKe : undefined,
     dibukaOleh: typeof d.dibukaOleh === 'string' ? d.dibukaOleh : undefined,
     ditutupOleh: typeof d.ditutupOleh === 'string' ? d.ditutupOleh : undefined,
+    dibukaPada: typeof d.dibukaPada === 'number' ? d.dibukaPada : undefined,
   };
 }
 
@@ -1486,12 +1487,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (alasan) return { ok: false, alasan };
           const qrToken = buatQrToken();
           const qrExpiresAt = hitungQrExpiresAt(cur, now);
-          tx.update(ref, {
+          const patch: Record<string, unknown> = {
             status: 'DIBUKA',
             qrToken,
             qrExpiresAt,
             dibukaOleh: currentUser.id,
-          });
+          };
+          // Grace period berpatokan pada pembukaan pertama. Reopen/renew hanya
+          // memperbarui QR sehingga tidak boleh menggeser batas keterlambatan.
+          if (cur.status !== 'DIBUKA' && typeof cur.dibukaPada !== 'number') {
+            patch.dibukaPada = now;
+          }
+          tx.update(ref, patch);
           return { ok: true, target: cur, qrToken, qrExpiresAt };
         });
       } else {
@@ -1501,12 +1508,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (alasan) return { ok: false, alasan };
         const qrToken = buatQrToken();
         const qrExpiresAt = hitungQrExpiresAt(cur, now);
+        const patch: Partial<Sesi> = {
+          status: 'DIBUKA',
+          qrToken,
+          qrExpiresAt,
+          dibukaOleh: currentUser.id,
+        };
+        // Sama seperti jalur Firestore: hanya transisi menjadi DIBUKA yang
+        // mencatat waktu buka sebagai acuan grace period.
+        if (cur.status !== 'DIBUKA' && typeof cur.dibukaPada !== 'number') {
+          patch.dibukaPada = now;
+        }
         setSesi((prev) =>
-          prev.map((s) =>
-            s.id === sesiId
-              ? { ...s, status: 'DIBUKA', qrToken, qrExpiresAt, dibukaOleh: currentUser.id }
-              : s,
-          ),
+          prev.map((s) => (s.id === sesiId ? { ...s, ...patch } : s)),
         );
         hasil = { ok: true, target: cur, qrToken, qrExpiresAt };
       }

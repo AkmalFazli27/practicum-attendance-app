@@ -58,6 +58,13 @@ export type HasilKeterlambatan = {
   nominal: number;
 };
 
+/**
+ * Keterlambatan dihitung dari selisih waktu hadir dengan waktu sesi DIBUKA
+ * oleh asprak (`dibukaPada`), bukan dari jam jadwal. Praktikan diberi grace
+ * 15 menit (atau sesuai konfigurasi) sejak QR dibuka. Sesi lama yang belum
+ * punya `dibukaPada` memakai `jamMulai` sebagai fallback agar data lama tetap
+ * konsisten. Nominal disalin ke sesi (Sprint 4) agar tidak bergantung pada lab.
+ */
 export function hitungKeterlambatan(
   sesi: Sesi,
   lab: Lab | null,
@@ -65,7 +72,9 @@ export function hitungKeterlambatan(
 ): HasilKeterlambatan {
   // Sprint 4: grace dan denda disalin ke sesi dari mata kuliah; lab (lama) hanya fallback.
   const grace = sesi.graceMenit ?? lab?.graceMenit ?? GRACE_DEFAULT_MENIT;
-  const menit = Math.max(0, Math.floor((now - waktuMulaiMs(sesi)) / 60000));
+  const acuanMulai =
+    typeof sesi.dibukaPada === 'number' ? sesi.dibukaPada : waktuMulaiMs(sesi);
+  const menit = Math.max(0, Math.floor((now - acuanMulai) / 60000));
   if (menit <= grace) {
     return { statusKehadiran: 'TEPAT_WAKTU', menitTerlambat: 0, nominal: 0 };
   }
