@@ -43,7 +43,7 @@ import {
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
-import { formatJam, formatTanggalSingkat, titikJam } from '@/utils/format';
+import { formatJam, formatTanggalSingkatTahun, titikJam } from '@/utils/format';
 
 const PER_HALAMAN = 5;
 
@@ -297,7 +297,7 @@ export default function DetailSesiScreen() {
             <View style={styles.metaRow}>
               <Calendar size={15} color={themeColors.textMuted} />
               <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>
-                {formatTanggalSingkat(s.tanggal)}
+                {formatTanggalSingkatTahun(s.tanggal)}
               </Text>
             </View>
             <View style={styles.metaRow}>

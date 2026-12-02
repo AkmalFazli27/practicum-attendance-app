@@ -63,6 +63,12 @@ export function formatTanggalSingkat(tanggal: string): string {
   return `${HARI_SINGKAT[date.getDay()]}, ${date.getDate()} ${BULAN_SINGKAT[date.getMonth()]}`;
 }
 
+/** "2026-10-21" -> "Rab, 21 Okt 2026" */
+export function formatTanggalSingkatTahun(tanggal: string): string {
+  const date = parseTanggal(tanggal);
+  return `${HARI_SINGKAT[date.getDay()]}, ${date.getDate()} ${BULAN_SINGKAT[date.getMonth()]} ${date.getFullYear()}`;
+}
+
 /** "2026-10-21" -> { hari: "21", bulan: "OKT" } */
 export function getTileTanggal(tanggal: string): { hari: string; bulan: string } {
   const date = parseTanggal(tanggal);
