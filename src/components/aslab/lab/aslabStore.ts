@@ -86,6 +86,43 @@ export function cariBentrokJadwalSesi(
   return null;
 }
 
+export function cariBentrokJadwalKelasRutin(
+  semuaSesi: Sesi[],
+  kandidat: {
+    ruanganLabId: string;
+    ruanganLabNama?: string;
+    hariRutin: IndeksHari;
+    jamMulai: string;
+    jamSelesai: string;
+    tanggalMulai: string;
+    jumlahPertemuan: number;
+  },
+): { tanggal: string; bentrok: Sesi; jumlahBentrok: number } | null {
+  let pertama: { tanggal: string; bentrok: Sesi } | null = null;
+  let jumlahBentrok = 0;
+  for (let i = 0; i < kandidat.jumlahPertemuan; i += 1) {
+    const tanggal = hitungTanggalPertemuanRutin(
+      kandidat.tanggalMulai,
+      kandidat.hariRutin,
+      i,
+    );
+    const bentrok = cariBentrokJadwalSesi(semuaSesi, {
+      tanggal,
+      jamMulai: kandidat.jamMulai,
+      jamSelesai: kandidat.jamSelesai,
+      ruanganLabId: kandidat.ruanganLabId,
+      ruanganLabNama: kandidat.ruanganLabNama,
+    });
+    if (bentrok) {
+      jumlahBentrok += 1;
+      if (!pertama) {
+        pertama = { tanggal, bentrok };
+      }
+    }
+  }
+  return pertama ? { ...pertama, jumlahBentrok } : null;
+}
+
 export interface RuangLabFisik {
   id: string;
   nama: string;
@@ -489,7 +526,10 @@ export function useAslabStore() {
       },
       asprakIds: string[],
       praktikanIds: string[],
-    ): Promise<{ ok: true; kelasId: string } | { ok: false; alasan: string }> => {
+    ): Promise<
+      | { ok: true; kelasId: string; peringatan?: string }
+      | { ok: false; alasan: string }
+    > => {
       const mkBersih = input.mataKuliah.trim();
       const kodeBersih = input.kodeKelas.trim();
       if (!mkBersih || !kodeBersih) {
@@ -516,6 +556,101 @@ export function useAslabStore() {
         ? kodeBersih
         : `${mkBersih} ${kodeBersih}`;
       const tanggalMulai = input.tanggalMulai || hariIniYmd();
+      const mkKey = mkBersih.toLowerCase();
+
+      // Validasi fail-fast SEBELUM menulis ke Firestore agar tidak membuat kelas setengah jadi.
+      const duplikatKelas = kelasList.some(
+        (k) =>
+          k.namaKelas.trim().toLowerCase() === namaKelas.toLowerCase() &&
+          k.mataKuliah.trim().toLowerCase() === mkKey,
+      );
+      if (duplikatKelas) {
+        return {
+          ok: false,
+          alasan: `Kelas "${namaKelas}" sudah ada pada mata kuliah ${mkBersih}. Gunakan kode kelas lain.`,
+        };
+      }
+
+      const asprakUnik = Array.from(new Set(asprakIds));
+      if (asprakUnik.length !== 2) {
+        return {
+          ok: false,
+          alasan: 'Pilih tepat 2 Asprak pengampu kelas sebelum menyimpan.',
+        };
+      }
+
+      const praktikanUnik = Array.from(new Set(praktikanIds));
+      const konflikPraktikan = praktikanUnik.find((uid) =>
+        keanggotaanAll.some(
+          (k) =>
+            k.uid === uid &&
+            k.peran === 'praktikan' &&
+            k.mataKuliah.trim().toLowerCase() === mkKey,
+        ),
+      );
+      if (konflikPraktikan) {
+        const u = users.find((x) => x.id === konflikPraktikan);
+        return {
+          ok: false,
+          alasan: `${u?.nama ?? 'Praktikan'} sudah terdaftar di kelas lain pada mata kuliah ${mkBersih}. Hapus dari pilihan atau gunakan fitur Pindah Kelas.`,
+        };
+      }
+
+      const adaKonflikPeran = (uid: string, peranTarget: 'asprak' | 'praktikan') => {
+        const u = users.find((x) => x.id === uid);
+        const nimBersih = (u?.nim ?? '').trim();
+        const uidSama = new Set(
+          users
+            .filter(
+              (x) =>
+                x.id === uid ||
+                (nimBersih && (x.nim ?? '').trim() === nimBersih),
+            )
+            .map((x) => x.id),
+        );
+        return keanggotaanAll.some(
+          (k) =>
+            uidSama.has(k.uid) &&
+            k.peran !== peranTarget &&
+            k.mataKuliah.trim().toLowerCase() === mkKey,
+        );
+      };
+      const asprakKonflik = asprakUnik.find((uid) =>
+        adaKonflikPeran(uid, 'asprak'),
+      );
+      if (asprakKonflik) {
+        const u = users.find((x) => x.id === asprakKonflik);
+        return {
+          ok: false,
+          alasan: `${u?.nama ?? 'Asprak'} konflik peran karena sudah terdaftar sebagai praktikan pada mata kuliah ${mkBersih}.`,
+        };
+      }
+      const praktikanKonflikPeran = praktikanUnik.find((uid) =>
+        adaKonflikPeran(uid, 'praktikan'),
+      );
+      if (praktikanKonflikPeran) {
+        const u = users.find((x) => x.id === praktikanKonflikPeran);
+        return {
+          ok: false,
+          alasan: `${u?.nama ?? 'Praktikan'} konflik peran karena sudah terdaftar sebagai asprak pada mata kuliah ${mkBersih}.`,
+        };
+      }
+
+      const infoBentrok = cariBentrokJadwalKelasRutin(sesi, {
+        ruanganLabId: ruang.id,
+        ruanganLabNama: ruang.nama,
+        hariRutin: input.hariRutin,
+        jamMulai: input.jamMulai,
+        jamSelesai: input.jamSelesai,
+        tanggalMulai,
+        jumlahPertemuan,
+      });
+      if (infoBentrok) {
+        return {
+          ok: false,
+          alasan: `Jadwal bentrok di ${ruang.nama} (${infoBentrok.jumlahBentrok} sesi, mis. ${infoBentrok.tanggal} sudah dipakai ${infoBentrok.bentrok.namaPraktikum} ${infoBentrok.bentrok.kelas} ${infoBentrok.bentrok.jamMulai}–${infoBentrok.bentrok.jamSelesai}). Pilih ruangan lain atau ubah hari/jam.`,
+        };
+      }
 
       const resCtx = await createLab({
         nama: namaKelas,
@@ -535,7 +670,7 @@ export function useAslabStore() {
         graceMenit,
         dendaNominal,
         aslabId: currentUser?.id,
-        asprakIds,
+        asprakIds: asprakUnik,
       });
       if (!resCtx.ok) {
         return {
@@ -566,7 +701,7 @@ export function useAslabStore() {
         jamMulai: input.jamMulai,
         jamSelesai: input.jamSelesai,
         tanggalMulai,
-        asprakIds,
+        asprakIds: asprakUnik,
       };
 
       const galat: string[] = [];
@@ -580,7 +715,7 @@ export function useAslabStore() {
         const payload = ids
           .map((id) => users.find((u) => u.id === id))
           .filter(Boolean)
-          .map((u) => ({ nim: u!.nim, email: u!.email }));
+          .map((u) => ({ uid: u!.id, nim: u!.nim, email: u!.email }));
         if (payload.length !== ids.length) {
           galat.push(
             `${peran}: ${ids.length - payload.length} akun tidak ditemukan di daftar user`,
@@ -596,18 +731,21 @@ export function useAslabStore() {
           galat.push(`${peran}: gagal menyimpan`);
         }
       };
-      await tulisAnggota('asprak', asprakIds);
-      await tulisAnggota('praktikan', praktikanIds);
+      await tulisAnggota('asprak', asprakUnik);
+      await tulisAnggota('praktikan', praktikanUnik);
 
-      const asistenPengampuId = asprakIds[0] || currentUser?.id || 'a1';
+      const asistenPengampuId = asprakUnik[0] || currentUser?.id || 'a1';
       const sesiRutin = bangunDaftarSesiRutin(kelasBaru, asistenPengampuId, []);
-      const galatSesi = await tulisSesiFirestore(sesiRutin, kelasBaru, asprakIds);
+      const galatSesi = await tulisSesiFirestore(sesiRutin, kelasBaru, asprakUnik);
       if (galatSesi) galat.push(`sesi: ${galatSesi}`);
 
+      // Kelas sudah tersimpan di Firestore: selalu kembalikan ok: true agar layar langsung
+      // keluar dan tidak memicu simpan ulang (duplikat), sambil menyertakan catatan bila ada.
       if (galat.length > 0) {
         return {
-          ok: false,
-          alasan: `Kelas tersimpan, tetapi ada yang belum lengkap (${galat.join('; ')}).`,
+          ok: true,
+          kelasId,
+          peringatan: galat.join('; '),
         };
       }
       return { ok: true, kelasId };
@@ -615,6 +753,9 @@ export function useAslabStore() {
     [
       ruanganLabs,
       mataKuliahList,
+      kelasList,
+      keanggotaanAll,
+      sesi,
       createLab,
       currentUser?.id,
       users,
@@ -731,7 +872,7 @@ export function useAslabStore() {
       const payload = uids
         .map((id) => users.find((u) => u.id === id))
         .filter(Boolean)
-        .map((u) => ({ nim: u!.nim, email: u!.email }));
+        .map((u) => ({ uid: u!.id, nim: u!.nim, email: u!.email }));
       if (payload.length === 0) return 0;
       try {
         const hasil = await addAnggotaBulk(kelasId, peran, payload);

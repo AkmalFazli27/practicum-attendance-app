@@ -191,7 +191,7 @@ export type SessionContextValue = {
   deleteLab: (labId: string) => Promise<boolean>;
   createLab: (input: Omit<Lab, 'id'> & { asprakIds?: string[] }) => Promise<{ ok: true; labId: string } | { ok: false; alasan: string }>;
   createLabsBulk: (mataKuliah: string, baris: Omit<Lab, 'id'>[]) => Promise<HasilBulk>;
-  addAnggotaBulk: (labId: string, peran: Keanggotaan['peran'], baris: { nim?: string; email?: string }[]) => Promise<HasilBulk>;
+  addAnggotaBulk: (labId: string, peran: Keanggotaan['peran'], baris: { uid?: string; nim?: string; email?: string }[]) => Promise<HasilBulk>;
   pindahAnggota: (uid: string, dariLabId: string, keLabId: string) => Promise<{ ok: true } | { ok: false; alasan: string }>;
   simpanMataKuliah: (input: {
     nama: string;
@@ -2751,7 +2751,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const addAnggotaBulk = async (
     labId: string,
     peran: Keanggotaan['peran'],
-    baris: { nim?: string; email?: string }[],
+    baris: { uid?: string; nim?: string; email?: string }[],
   ): Promise<HasilBulk> => {
     const semuaGagal = (alasan: string): HasilBulk => ({
       berhasil: 0,
@@ -2773,12 +2773,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       (kelasTarget ? kelasKeLab(kelasTarget, labsFisik) : undefined);
     if (!lab) return semuaGagal('DATA_TIDAK_VALID');
     const mk = lab.mataKuliah ?? '';
+    const mkKey = mk.trim().toLowerCase();
     if (isFirebaseConfigured && !kelasTarget) return semuaGagal('DATA_TIDAK_VALID');
     const peranAkun = peran === 'asprak' ? 'asisten' : 'praktikan';
 
-    const cariUser = (b: { nim?: string; email?: string }) => {
+    const cariUser = (b: { uid?: string; nim?: string; email?: string }) => {
+      const uid = (b.uid ?? '').trim();
+      if (uid) {
+        const byUid = mergedUsers.find((u) => u.id === uid);
+        if (byUid) return byUid;
+      }
       const nim = (b.nim ?? '').trim();
       const email = (b.email ?? '').trim().toLowerCase();
+      if (nim && email) {
+        const exactBoth = mergedUsers.filter(
+          (u) =>
+            (u.nim ?? '').trim() === nim &&
+            (u.email ?? '').trim().toLowerCase() === email,
+        );
+        if (exactBoth.length > 0) {
+          return exactBoth.find((u) => u.peran === peranAkun) ?? exactBoth[0];
+        }
+      }
+      if (email) {
+        const byEmail = mergedUsers.filter(
+          (u) => (u.email ?? '').trim().toLowerCase() === email,
+        );
+        if (byEmail.length > 0) {
+          return byEmail.find((u) => u.peran === peranAkun) ?? byEmail[0];
+        }
+      }
       const cocok = mergedUsers.filter(
         (u) =>
           (nim && (u.nim ?? '').trim() === nim) ||
@@ -2794,7 +2818,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
     baris.forEach((b, i) => {
       const nomor = i + 1;
-      if (!(b.nim ?? '').trim() && !(b.email ?? '').trim()) {
+      if (!(b.uid ?? '').trim() && !(b.nim ?? '').trim() && !(b.email ?? '').trim()) {
         gagal.push({ baris: nomor, alasan: 'NIM atau email wajib diisi.' });
         return;
       }
@@ -2813,8 +2837,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           .map((x) => x.id),
       );
       if (
-        mk &&
-        keanggotaanLab.some((k) => uidSama.has(k.uid) && k.mataKuliah === mk && k.peran !== peran)
+        mkKey &&
+        keanggotaanLab.some(
+          (k) =>
+            uidSama.has(k.uid) &&
+            k.mataKuliah.trim().toLowerCase() === mkKey &&
+            k.peran !== peran,
+        )
       ) {
         gagal.push({
           baris: nomor,
@@ -2832,12 +2861,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       if (
         peran === 'praktikan' &&
-        mk &&
+        mkKey &&
         keanggotaanLab.some(
           (k) =>
             k.uid === u.id &&
             k.peran === 'praktikan' &&
-            k.mataKuliah === mk &&
+            k.mataKuliah.trim().toLowerCase() === mkKey &&
             k.labId !== labId,
         )
       ) {
