@@ -548,6 +548,9 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { markLoggedIn } = usePreferences();
   const [loading, setLoading] = useState<boolean>(true);
+  // Menandai muat awal sudah selesai agar pull-to-refresh (`retrySync`) tidak
+  // menyetel `loading = true` lagi yang dapat meng-unmount navigator & bottom bar.
+  const initialLoadDoneRef = useRef<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [errorAksi, setErrorAksi] = useState<string | null>(null);
   const [syncVersion, setSyncVersion] = useState<number>(0);
@@ -625,12 +628,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // ===========================================================================
   useEffect(() => {
     if (!isFirebaseConfigured) {
+      initialLoadDoneRef.current = true;
       setLoading(false);
       return;
     }
 
     let cancelled = false;
-    setLoading(true);
+    if (!initialLoadDoneRef.current) {
+      setLoading(true);
+    }
     let authReady = false;
     let sesiReady = false;
 
@@ -644,6 +650,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             'Session loading timed out. Check your internet connection and try again.',
           ),
         );
+        initialLoadDoneRef.current = true;
         setLoading(false);
       }
     }, AUTH_LOAD_TIMEOUT_MS);
@@ -651,6 +658,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const checkReady = () => {
       if (!cancelled && authReady && sesiReady) {
         clearTimeout(timeoutId);
+        initialLoadDoneRef.current = true;
         setLoading(false);
       }
     };
