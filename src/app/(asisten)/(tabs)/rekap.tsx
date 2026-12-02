@@ -1,6 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ChevronDown,
@@ -75,6 +88,24 @@ export default function RekapScreen() {
   const [terbuka, setTerbuka] = useState<string | null>(null);
   // Filter lab hanya berlaku di level 2 (setelah praktikum dipilih).
   const [labFilter, setLabFilter] = useState<string | null>(null);
+  // Garis pemisah header sticky hanya muncul setelah konten tergulung.
+  const [sudahScroll, setSudahScroll] = useState(false);
+
+  // Tombol back fisik Android: dari level 2 kembali ke level 1,
+  // bukan keluar dari tab Rekap.
+  useFocusEffect(
+    useCallback(() => {
+      if (praktikum === null) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        setPraktikum(null);
+        setTerbuka(null);
+        setLabFilter(null);
+        setSudahScroll(false);
+        return true;
+      });
+      return () => sub.remove();
+    }, [praktikum]),
+  );
 
   const terapkanRef = useRef<string | null>(null);
   useEffect(() => {
@@ -167,6 +198,7 @@ export default function RekapScreen() {
     setPraktikum(null);
     setTerbuka(null);
     setLabFilter(null);
+    setSudahScroll(false);
   };
 
   const belumAdaData = sesiSaya.length === 0;
@@ -616,34 +648,46 @@ export default function RekapScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.pageTitle}>
-          {praktikum !== null && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('asprak.recapBackAria')}
-              onPress={kembaliKePraktikum}
-              style={({ pressed }) => [
-                styles.backBtn,
-                {
+      {praktikum !== null && (
+        <View
+          style={[
+            styles.stickyHeader,
+            {
+              backgroundColor: themeColors.background,
+              borderBottomColor: themeColors.border,
+              borderBottomWidth: sudahScroll ? 1 : 0,
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('asprak.recapBackAria')}
+            onPress={kembaliKePraktikum}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.iconBack,
+              {
                   borderColor: themeColors.border,
                   backgroundColor: pressed
                     ? themeColors.surfaceMuted
                     : themeColors.surface,
                 },
               ]}
-            >
-              <ArrowLeft size={18} color={themeColors.textPrimary} />
-              <Text
-                style={[styles.backText, { color: themeColors.textPrimary }]}
-              >
-                {t('asprak.recapBackAll')}
-              </Text>
-            </Pressable>
-          )}
+          >
+            <ArrowLeft size={20} color={themeColors.textPrimary} />
+          </Pressable>
+        </View>
+      )}
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        onScroll={(e) => {
+          const lewat = e.nativeEvent.contentOffset.y > 4;
+          setSudahScroll((prev) => (prev === lewat ? prev : lewat));
+        }}
+        scrollEventThrottle={16}
+      >
+        <View style={styles.pageTitle}>
           <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
             MONITOR
           </Text>
@@ -677,21 +721,18 @@ const styles = StyleSheet.create({
   pageTitle: {
     gap: 2,
   },
-  backBtn: {
-    alignSelf: 'flex-start',
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.s2,
-    paddingHorizontal: spacing.s3,
-    marginBottom: spacing.s2,
+  stickyHeader: {
+    paddingHorizontal: layout.screenPadding,
+    paddingVertical: spacing.s2,
+    alignItems: 'flex-start',
+  },
+  iconBack: {
+    width: 44,
+    height: 44,
     borderRadius: 13,
     borderWidth: 1,
-  },
-  backText: {
-    ...type.caption,
-    fontFamily: fontFamily.bold,
-    color: colors.textPrimary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   kicker: {
     ...type.micro,
