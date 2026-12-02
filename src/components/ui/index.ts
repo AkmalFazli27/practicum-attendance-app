@@ -1,6 +1,7 @@
 export * from './StatusBadge';
 export * from './Tombol';
 export * from './FilterChip';
+export * from './DropdownSelect';
 export * from './EmptyState';
 export * from './SheetModal';
 export * from './Brand';
