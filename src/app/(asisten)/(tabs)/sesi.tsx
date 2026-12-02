@@ -8,7 +8,7 @@ import { SinkronGuard } from '@/components/asisten/SyncState';
 import { useAksiSesi } from '@/components/asisten/useAksiSesi';
 import { useSesiAsprak, urutkanSesiAsisten } from '@/components/asisten/useSesiAsprak';
 import { useStatusSesi } from '@/components/asisten/useStatusSesi';
-import { EmptyState, FilterChip, SessionCard, Tombol } from '@/components/ui';
+import { DropdownSelect, EmptyState, SessionCard, Tombol } from '@/components/ui';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import type { Sesi } from '@/data/dummy';
@@ -79,11 +79,7 @@ export default function SesiAsistenScreen() {
     ? sesiPerLab.filter((s) => kunciMatkul(s) === matkulFilter)
     : sesiPerLab;
 
-  // Baris mata kuliah muncul setelah lab dipilih (filter berjenjang) atau bila
-  // memang ada lebih dari satu mata kuliah pada sesi yang dikelola.
-  const tampilkanFilterMatkul =
-    opsiMatkul.length > 0 && (labFilter !== null || opsiMatkul.length > 1);
-
+  // Baris mata kuliah menyesuaikan pilihan lab (filter berjenjang).
   const pilihLab = (id: string | null) => {
     setLabFilter(id);
     if (!id || !matkulFilter) return;
@@ -133,62 +129,35 @@ export default function SesiAsistenScreen() {
             />
           ) : (
             <>
-              <View style={styles.filterBlock}>
-                <Text style={[styles.filterLabel, { color: themeColors.textMuted }]}>
-                  {t('asprak.filterLabLabel')}
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chipRow}
-                >
-                  <FilterChip
-                    label={t('asprak.filterAllLab')}
-                    aktif={labFilter === null}
-                    onPress={() => pilihLab(null)}
+              <View style={styles.filterRow}>
+                <View style={styles.filterCol}>
+                  <DropdownSelect
+                    label={t('asprak.filterLabLabel')}
+                    value={labFilter ?? ''}
+                    options={[
+                      { label: t('asprak.filterAllLab'), value: '' },
+                      ...opsiLab.map((lab) => ({
+                        label: lab.nama,
+                        value: lab.id,
+                      })),
+                    ]}
+                    onSelect={(value) => pilihLab(value || null)}
                   />
-                  {opsiLab.map((lab) => (
-                    <FilterChip
-                      key={lab.id}
-                      label={lab.nama}
-                      aktif={labFilter === lab.id}
-                      onPress={() => pilihLab(lab.id)}
-                    />
-                  ))}
-                </ScrollView>
-
-                {tampilkanFilterMatkul && (
-                  <>
-                    <Text
-                      style={[
-                        styles.filterLabel,
-                        styles.filterLabelSpaced,
-                        { color: themeColors.textMuted },
-                      ]}
-                    >
-                      {t('asprak.filterMatkulLabel')}
-                    </Text>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.chipRow}
-                    >
-                      <FilterChip
-                        label={t('asprak.filterAllMatkul')}
-                        aktif={matkulFilter === null}
-                        onPress={() => setMatkulFilter(null)}
-                      />
-                      {opsiMatkul.map((matkul) => (
-                        <FilterChip
-                          key={matkul.id}
-                          label={matkul.nama}
-                          aktif={matkulFilter === matkul.id}
-                          onPress={() => setMatkulFilter(matkul.id)}
-                        />
-                      ))}
-                    </ScrollView>
-                  </>
-                )}
+                </View>
+                <View style={styles.filterCol}>
+                  <DropdownSelect
+                    label={t('asprak.filterMatkulLabel')}
+                    value={matkulFilter ?? ''}
+                    options={[
+                      { label: t('asprak.filterAllMatkul'), value: '' },
+                      ...opsiMatkul.map((matkul) => ({
+                        label: matkul.nama,
+                        value: matkul.id,
+                      })),
+                    ]}
+                    onSelect={(value) => setMatkulFilter(value || null)}
+                  />
+                </View>
               </View>
 
               {sesiTampil.length === 0 ? (
@@ -294,21 +263,14 @@ const styles = StyleSheet.create({
   list: {
     gap: spacing.s4,
   },
-  filterBlock: {
-    gap: spacing.s2,
-  },
-  filterLabel: {
-    ...type.micro,
-    letterSpacing: 1.05,
-  },
-  filterLabelSpaced: {
-    marginTop: spacing.s2,
-  },
-  chipRow: {
+  filterRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.s2,
-    paddingRight: spacing.s4,
+    alignItems: 'flex-start',
+    gap: spacing.s3,
+  },
+  filterCol: {
+    flex: 1,
+    minWidth: 0,
   },
   cardGroup: {
     gap: spacing.s2,
