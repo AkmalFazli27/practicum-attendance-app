@@ -10,8 +10,11 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Edit3,
+  Trash2,
   UserX,
   X,
 } from 'lucide-react-native';
@@ -28,6 +31,8 @@ import {
 } from '@/theme/tokens';
 import { useLabI18n } from './i18nLab';
 import type { StatusBarisReview } from './validasiManajemenLab';
+
+const BARIS_PER_HALAMAN = 5;
 
 export interface FieldDefinisiReview<K extends string = string> {
   key: K;
@@ -54,15 +59,15 @@ export interface ImportReviewListProps<K extends string = string> {
   onTerimaSemuaValid: () => void;
   onTolakSemua: () => void;
   onUbahField: (id: string, key: K, nilai: string) => void;
+  onHapusBaris?: (id: string) => void;
   onSimpan: () => void;
   menyimpan?: boolean;
   hasilSimpan?: HasilBulk | null;
 }
 
 /**
- * Daftar review baris CSV untuk ketiga Bulk Insert (Lab, Praktikan, Asprak).
- * Setiap baris dapat diterima/ditolak, dilengkapi/diubah inline, dan memiliki
- * indikator status (Valid, Tidak Valid, Duplikat, Belum Terdaftar).
+ * Daftar review baris CSV ringkas & terpaginasi (5 baris/halaman) untuk Bulk Insert.
+ * Menampilkan Nama + NIM/info singkat + kontrol CRUD per baris (Terima/Tolak, Edit inline, Hapus).
  * Hanya baris yang diterima DAN berstatus Valid yang akan diproses saat Simpan.
  */
 export function ImportReviewList<K extends string = string>({
@@ -72,6 +77,7 @@ export function ImportReviewList<K extends string = string>({
   onTerimaSemuaValid,
   onTolakSemua,
   onUbahField,
+  onHapusBaris,
   onSimpan,
   menyimpan = false,
   hasilSimpan = null,
@@ -80,6 +86,7 @@ export function ImportReviewList<K extends string = string>({
   const { t } = useLabI18n();
   const styles = useMemo(() => buatGaya(themeColors), [themeColors]);
   const [sedangDieditId, setSedangDieditId] = useState<string | null>(null);
+  const [halaman, setHalaman] = useState(0);
 
   const ringkasan = useMemo(() => {
     let valid = 0;
@@ -108,6 +115,17 @@ export function ImportReviewList<K extends string = string>({
       diterimaValid,
     };
   }, [items]);
+
+  const totalHalaman = Math.max(1, Math.ceil(items.length / BARIS_PER_HALAMAN));
+  const idxHalaman = Math.min(halaman, totalHalaman - 1);
+  const itemsHalaman = useMemo(
+    () =>
+      items.slice(
+        idxHalaman * BARIS_PER_HALAMAN,
+        (idxHalaman + 1) * BARIS_PER_HALAMAN,
+      ),
+    [items, idxHalaman],
+  );
 
   if (items.length === 0) {
     return (
@@ -154,7 +172,7 @@ export function ImportReviewList<K extends string = string>({
 
   return (
     <View style={styles.container}>
-      {/* Ringkasan Jumlah */}
+      {/* Ringkasan Ringkas + Aksi Cepat */}
       <View style={styles.summaryCard}>
         <View style={styles.summaryChipWrap}>
           <View
@@ -254,7 +272,7 @@ export function ImportReviewList<K extends string = string>({
               (menyimpan || ringkasan.valid === 0) && styles.smallBtnDisabled,
             ]}
           >
-            <Check size={14} color={themeColors.textPrimary} />
+            <Check size={13} color={themeColors.textPrimary} />
             <Text style={styles.smallBtnText}>{t('acceptAllValid')}</Text>
           </Pressable>
 
@@ -268,7 +286,7 @@ export function ImportReviewList<K extends string = string>({
               menyimpan && styles.smallBtnDisabled,
             ]}
           >
-            <X size={14} color={themeColors.textSecondary} />
+            <X size={13} color={themeColors.textSecondary} />
             <Text style={styles.smallBtnText}>{t('rejectAll')}</Text>
           </Pressable>
         </View>
@@ -278,7 +296,7 @@ export function ImportReviewList<K extends string = string>({
         ) : null}
       </View>
 
-      {/* Hasil Simpan per Baris (bila sudah pernah klik Simpan) */}
+      {/* Hasil Simpan per Baris */}
       {hasilSimpan ? (
         <View
           style={[
@@ -326,50 +344,142 @@ export function ImportReviewList<K extends string = string>({
         </View>
       ) : null}
 
-      {/* Daftar Baris CSV */}
-      <View style={styles.rowsWrap}>
-        {items.map((item) => {
+      {/* Tabel Review Ringkas (5 Baris per Halaman) */}
+      <View style={styles.tableBox}>
+        <View style={styles.tableHeader}>
+          <Text style={styles.tableHeaderText}>
+            # · {t('sumTotal', { count: items.length })}
+          </Text>
+          <Text style={styles.tableHeaderText}>CRUD</Text>
+        </View>
+
+        {itemsHalaman.map((item) => {
           const badge = getStatusBadge(item.status);
           const BadgeIcon = badge.Icon;
           const sedangEdit = sedangDieditId === item.id;
           const bisaDiterima = item.status === 'valid';
           const aktifDiterima = item.diterima && bisaDiterima;
+          const nimSingkat =
+            (item.nilaiField as Record<string, string>).nim?.trim() ||
+            item.subjudul?.split('·')[0]?.trim() ||
+            '';
 
           return (
             <View
               key={item.id}
               style={[
-                styles.rowCard,
-                aktifDiterima && styles.rowCardAccepted,
-                !aktifDiterima && styles.rowCardRejected,
+                styles.compactRowWrap,
+                aktifDiterima && styles.compactRowAccepted,
+                !aktifDiterima && styles.compactRowMuted,
               ]}
             >
-              <View style={styles.rowTop}>
-                <Text style={styles.rowNumText}>
-                  {t('rowNumber', { num: item.nomorBaris })}
-                </Text>
-                <View
-                  style={[styles.statusBadge, { backgroundColor: badge.bg }]}
-                  accessibilityRole="text"
-                  accessibilityLabel={badge.label}
-                >
-                  <BadgeIcon size={12} color={badge.fg} />
-                  <Text style={[styles.statusBadgeText, { color: badge.fg }]}>
-                    {badge.label}
-                  </Text>
+              <View style={styles.compactRow}>
+                {/* Kiri: Status + Nama + NIM */}
+                <View style={styles.compactInfo}>
+                  <View style={styles.compactTitleLine}>
+                    <Text style={styles.compactRowNum}>#{item.nomorBaris}</Text>
+                    <Text style={styles.compactTitle} numberOfLines={1}>
+                      {item.judulUtama || '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.compactSubLine}>
+                    {nimSingkat ? (
+                      <Text style={styles.compactNim} numberOfLines={1}>
+                        {nimSingkat}
+                      </Text>
+                    ) : null}
+                    <View
+                      style={[
+                        styles.miniBadge,
+                        { backgroundColor: badge.bg },
+                      ]}
+                    >
+                      <BadgeIcon size={10} color={badge.fg} />
+                      <Text
+                        style={[styles.miniBadgeText, { color: badge.fg }]}
+                        numberOfLines={1}
+                      >
+                        {badge.label}
+                      </Text>
+                    </View>
+                  </View>
+                  {item.pesanMasalah && item.status !== 'valid' ? (
+                    <Text style={styles.compactProblem} numberOfLines={2}>
+                      {item.pesanMasalah}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {/* Kanan: Tombol CRUD ringkas (Terima/Tolak, Edit, Hapus) */}
+                <View style={styles.crudGroup}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      aktifDiterima ? t('rejectRow') : t('acceptRow')
+                    }
+                    disabled={!bisaDiterima || menyimpan}
+                    onPress={() => onToggleTerima(item.id)}
+                    style={({ pressed }) => [
+                      styles.iconActionBtn,
+                      aktifDiterima
+                        ? styles.iconActionAccept
+                        : styles.iconActionReject,
+                      (!bisaDiterima || menyimpan) && styles.smallBtnDisabled,
+                      pressed && styles.smallBtnPressed,
+                    ]}
+                  >
+                    {aktifDiterima ? (
+                      <Check size={14} color={themeColors.onPrimary} strokeWidth={2.75} />
+                    ) : (
+                      <X size={14} color={themeColors.textSecondary} />
+                    )}
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={sedangEdit ? t('doneEditRow') : t('editRow')}
+                    disabled={menyimpan}
+                    onPress={() =>
+                      setSedangDieditId(sedangEdit ? null : item.id)
+                    }
+                    style={({ pressed }) => [
+                      styles.iconActionBtn,
+                      sedangEdit && styles.iconActionEditActive,
+                      pressed && styles.smallBtnPressed,
+                    ]}
+                  >
+                    <Edit3
+                      size={13}
+                      color={
+                        sedangEdit
+                          ? themeColors.onPrimary
+                          : themeColors.textPrimary
+                      }
+                    />
+                  </Pressable>
+
+                  {onHapusBaris ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Hapus baris"
+                      disabled={menyimpan}
+                      onPress={() => {
+                        if (sedangEdit) setSedangDieditId(null);
+                        onHapusBaris(item.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.iconActionBtn,
+                        styles.iconActionDelete,
+                        pressed && styles.smallBtnPressed,
+                      ]}
+                    >
+                      <Trash2 size={13} color={themeColors.errorFg} />
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
 
-              <Text style={styles.rowTitle}>{item.judulUtama || '—'}</Text>
-              {item.subjudul ? (
-                <Text style={styles.rowSubtitle}>{item.subjudul}</Text>
-              ) : null}
-
-              {item.pesanMasalah ? (
-                <Text style={styles.rowProblemText}>{item.pesanMasalah}</Text>
-              ) : null}
-
-              {/* Form Edit Inline untuk melengkapi / mengubah baris */}
+              {/* Form Edit Inline (hanya muncul bila ikon Edit ditekan) */}
               {sedangEdit ? (
                 <View style={styles.editSection}>
                   {fields.map((f) => (
@@ -382,70 +492,73 @@ export function ImportReviewList<K extends string = string>({
                         placeholderTextColor={themeColors.textMuted}
                         keyboardType={f.keyboardType ?? 'default'}
                         autoCapitalize={
-                          f.keyboardType === 'email-address' ? 'none' : 'sentences'
+                          f.keyboardType === 'email-address'
+                            ? 'none'
+                            : 'sentences'
                         }
                         editable={!menyimpan}
                         style={styles.editInput}
                       />
                     </View>
                   ))}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setSedangDieditId(null)}
+                    style={styles.doneEditBtn}
+                  >
+                    <Text style={styles.doneEditBtnText}>{t('doneEditRow')}</Text>
+                  </Pressable>
                 </View>
               ) : null}
-
-              {/* Baris Aksi: Terima/Tolak + Ubah */}
-              <View style={styles.rowActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!bisaDiterima || menyimpan}
-                  onPress={() => onToggleTerima(item.id)}
-                  style={({ pressed }) => [
-                    styles.toggleBtn,
-                    aktifDiterima
-                      ? styles.toggleBtnAccept
-                      : styles.toggleBtnReject,
-                    (!bisaDiterima || menyimpan) && styles.smallBtnDisabled,
-                    pressed && styles.smallBtnPressed,
-                  ]}
-                >
-                  {aktifDiterima ? (
-                    <Check size={14} color={themeColors.onPrimary} />
-                  ) : (
-                    <X size={14} color={themeColors.textSecondary} />
-                  )}
-                  <Text
-                    style={[
-                      styles.toggleBtnText,
-                      {
-                        color: aktifDiterima
-                          ? themeColors.onPrimary
-                          : themeColors.textSecondary,
-                      },
-                    ]}
-                  >
-                    {aktifDiterima ? t('acceptRow') : t('rejectRow')}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={menyimpan}
-                  onPress={() =>
-                    setSedangDieditId(sedangEdit ? null : item.id)
-                  }
-                  style={({ pressed }) => [
-                    styles.editBtn,
-                    pressed && styles.smallBtnPressed,
-                  ]}
-                >
-                  <Edit3 size={14} color={themeColors.textPrimary} />
-                  <Text style={styles.editBtnText}>
-                    {sedangEdit ? t('doneEditRow') : t('editRow')}
-                  </Text>
-                </Pressable>
-              </View>
             </View>
           );
         })}
+
+        {/* Paginasi Slide per 5 Baris */}
+        {totalHalaman > 1 ? (
+          <View style={styles.paginasi}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={idxHalaman === 0}
+              onPress={() => {
+                setSedangDieditId(null);
+                setHalaman(Math.max(0, idxHalaman - 1));
+              }}
+              style={[styles.pageBtn, idxHalaman === 0 && { opacity: 0.35 }]}
+            >
+              <ChevronLeft size={16} color={themeColors.textPrimary} />
+            </Pressable>
+
+            <View style={styles.pageCenter}>
+              <Text style={styles.pageText}>
+                {idxHalaman * BARIS_PER_HALAMAN + 1}–
+                {Math.min(
+                  (idxHalaman + 1) * BARIS_PER_HALAMAN,
+                  items.length,
+                )}{' '}
+                / {items.length}
+              </Text>
+              <Text style={styles.pageSubText}>
+                Hal {idxHalaman + 1}/{totalHalaman}
+              </Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={idxHalaman >= totalHalaman - 1}
+              onPress={() => {
+                setSedangDieditId(null);
+                setHalaman(Math.min(totalHalaman - 1, idxHalaman + 1));
+              }}
+              style={[
+                styles.pageBtn,
+                idxHalaman >= totalHalaman - 1 && { opacity: 0.35 },
+              ]}
+            >
+              <ChevronRight size={16} color={themeColors.textPrimary} />
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       {/* Tombol Simpan Baris Terpilih & Valid */}
@@ -472,12 +585,12 @@ const buatGaya = (w: ThemeColors) =>
       gap: spacing.s3,
     },
     summaryCard: {
-      padding: spacing.s3 + 2,
+      padding: spacing.s3,
       borderRadius: radius.card,
       borderWidth: 1,
       borderColor: w.border,
       backgroundColor: w.surface,
-      gap: spacing.s3,
+      gap: spacing.s2,
     },
     summaryChipWrap: {
       flexDirection: 'row',
@@ -485,8 +598,8 @@ const buatGaya = (w: ThemeColors) =>
       gap: 6,
     },
     summaryChip: {
-      paddingHorizontal: 10,
-      paddingVertical: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
       borderRadius: radius.pill,
     },
     summaryChipText: {
@@ -499,12 +612,12 @@ const buatGaya = (w: ThemeColors) =>
     },
     smallBtn: {
       flex: 1,
-      minHeight: 38,
+      minHeight: 36,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.s3,
+      gap: 5,
+      paddingHorizontal: spacing.s2,
       borderRadius: radius.button,
       borderWidth: 1,
       borderColor: w.border,
@@ -514,31 +627,30 @@ const buatGaya = (w: ThemeColors) =>
       opacity: 0.75,
     },
     smallBtnDisabled: {
-      opacity: 0.45,
+      opacity: 0.4,
     },
     smallBtnText: {
       ...type.micro,
-      fontFamily: fontFamily.bold,
+      fontFamily: fontFamily.semibold,
       color: w.textPrimary,
     },
     noteText: {
       ...type.micro,
-      color: w.textMuted,
+      color: w.textSecondary,
       lineHeight: 16,
     },
     resultCard: {
-      padding: spacing.s3 + 2,
+      padding: spacing.s3,
       borderRadius: radius.card,
       borderWidth: 1,
-      gap: 6,
+      gap: 4,
     },
     resultTitle: {
-      ...type.bodyStrong,
+      ...type.body,
       fontFamily: fontFamily.bold,
     },
     resultSuccess: {
       ...type.caption,
-      fontFamily: fontFamily.semibold,
       color: w.textPrimary,
     },
     failList: {
@@ -546,149 +658,213 @@ const buatGaya = (w: ThemeColors) =>
       gap: 3,
     },
     resultFailHeader: {
-      ...type.caption,
+      ...type.micro,
       fontFamily: fontFamily.bold,
       color: w.errorFg,
     },
     resultFailItem: {
       ...type.micro,
-      color: w.errorFg,
-      lineHeight: 16,
+      color: w.textSecondary,
     },
-    rowsWrap: {
-      gap: spacing.s2 + 2,
-    },
-    rowCard: {
-      padding: spacing.s3 + 2,
-      borderRadius: radius.card,
+    tableBox: {
+      borderRadius: 16,
       borderWidth: 1,
-      backgroundColor: w.surface,
-      gap: spacing.s2,
-    },
-    rowCardAccepted: {
-      borderColor: w.primaryPressed,
-    },
-    rowCardRejected: {
       borderColor: w.border,
-      opacity: 0.88,
+      backgroundColor: w.surface,
+      overflow: 'hidden',
     },
-    rowTop: {
+    tableHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: spacing.s2,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: w.surfaceMuted,
     },
-    rowNumText: {
-      ...type.micro,
+    tableHeaderText: {
+      fontSize: 11.5,
       fontFamily: fontFamily.bold,
-      color: w.textMuted,
+      color: w.textSecondary,
     },
-    statusBadge: {
+    compactRowWrap: {
+      borderTopWidth: 1,
+      borderTopColor: w.border,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      gap: 8,
+    },
+    compactRowAccepted: {
+      backgroundColor: w.surface,
+    },
+    compactRowMuted: {
+      backgroundColor: w.background,
+    },
+    compactRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    compactInfo: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
+    },
+    compactTitleLine: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: radius.pill,
     },
-    statusBadgeText: {
+    compactRowNum: {
       fontSize: 11,
       fontFamily: fontFamily.bold,
+      color: w.textMuted,
+      fontVariant: ['tabular-nums'],
     },
-    rowTitle: {
-      ...type.bodyStrong,
-      fontFamily: fontFamily.bold,
+    compactTitle: {
+      flex: 1,
+      fontSize: 13.5,
+      fontFamily: fontFamily.semibold,
       color: w.textPrimary,
     },
-    rowSubtitle: {
-      ...type.caption,
-      color: w.textSecondary,
+    compactSubLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
     },
-    rowProblemText: {
-      ...type.micro,
-      fontFamily: fontFamily.semibold,
+    compactNim: {
+      fontSize: 11.5,
+      fontFamily: fontFamily.medium,
+      color: w.textSecondary,
+      fontVariant: ['tabular-nums'],
+    },
+    miniBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: radius.pill,
+    },
+    miniBadgeText: {
+      fontSize: 10,
+      fontFamily: fontFamily.bold,
+    },
+    compactProblem: {
+      fontSize: 11,
+      fontFamily: fontFamily.medium,
       color: w.errorFg,
-      lineHeight: 16,
+      lineHeight: 15,
+    },
+    crudGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    iconActionBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: w.border,
+      backgroundColor: w.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconActionAccept: {
+      backgroundColor: w.primary,
+      borderColor: w.primaryPressed,
+    },
+    iconActionReject: {
+      backgroundColor: w.surface,
+      borderColor: w.border,
+    },
+    iconActionEditActive: {
+      backgroundColor: w.primary,
+      borderColor: w.primaryPressed,
+    },
+    iconActionDelete: {
+      backgroundColor: w.errorBg,
+      borderColor: w.dangerBorder,
     },
     editSection: {
-      gap: spacing.s2,
-      paddingTop: spacing.s2,
+      paddingTop: 6,
       borderTopWidth: 1,
       borderTopColor: w.border,
+      gap: 8,
     },
     editFieldGroup: {
-      gap: 4,
+      gap: 3,
     },
     editLabel: {
-      ...type.micro,
+      fontSize: 11,
       fontFamily: fontFamily.semibold,
       color: w.textSecondary,
     },
     editInput: {
-      minHeight: 40,
-      paddingHorizontal: spacing.s3,
+      height: 38,
+      paddingHorizontal: 10,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: w.border,
+      backgroundColor: w.surfaceMuted,
+      fontSize: 13,
+      fontFamily: fontFamily.medium,
+      color: w.textPrimary,
+    },
+    doneEditBtn: {
+      alignSelf: 'flex-end',
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      backgroundColor: w.primarySoft,
+    },
+    doneEditBtnText: {
+      fontSize: 11.5,
+      fontFamily: fontFamily.bold,
+      color: w.textPrimary,
+    },
+    paginasi: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      borderTopWidth: 1,
+      borderTopColor: w.border,
+      paddingHorizontal: 12,
       paddingVertical: 8,
-      borderRadius: radius.button,
+      backgroundColor: w.surfaceMuted,
+    },
+    pageBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radius.pill,
+      backgroundColor: w.surface,
       borderWidth: 1,
       borderColor: w.border,
-      backgroundColor: w.background,
-      ...type.caption,
-      color: w.textPrimary,
-    },
-    rowActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.s2,
-      paddingTop: 4,
-    },
-    toggleBtn: {
-      flex: 1,
-      minHeight: 38,
-      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.s3,
-      borderRadius: radius.button,
-      borderWidth: 1,
     },
-    toggleBtnAccept: {
-      backgroundColor: w.primary,
-      borderColor: w.primaryPressed,
-    },
-    toggleBtnReject: {
-      backgroundColor: w.background,
-      borderColor: w.border,
-    },
-    toggleBtnText: {
-      ...type.micro,
-      fontFamily: fontFamily.bold,
-    },
-    editBtn: {
-      flex: 1,
-      minHeight: 38,
-      flexDirection: 'row',
+    pageCenter: {
       alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.s3,
-      borderRadius: radius.button,
-      borderWidth: 1,
-      borderColor: w.border,
-      backgroundColor: w.background,
     },
-    editBtnText: {
-      ...type.micro,
+    pageText: {
+      fontSize: 12,
       fontFamily: fontFamily.bold,
       color: w.textPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    pageSubText: {
+      fontSize: 10.5,
+      fontFamily: fontFamily.medium,
+      color: w.textSecondary,
     },
     saveSection: {
-      marginTop: spacing.s2,
-      gap: spacing.s2,
+      gap: 6,
     },
     noValidHint: {
-      ...type.caption,
-      color: w.textMuted,
+      ...type.micro,
+      color: w.textSecondary,
       textAlign: 'center',
     },
   });

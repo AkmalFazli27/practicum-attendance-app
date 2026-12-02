@@ -285,13 +285,17 @@ export default function PengaturanScreen() {
           {
             paddingTop: insets.top + spacing.s2,
             backgroundColor: themeColors.background,
+            borderBottomColor: themeColors.border,
           },
         ]}
       >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={language === 'en' ? 'Back' : 'Kembali'}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
           style={({ pressed }) => [
             styles.backHit,
             {
@@ -306,12 +310,14 @@ export default function PengaturanScreen() {
         </Pressable>
         <Text
           style={[styles.headerTitle, { color: themeColors.textPrimary }]}
+          numberOfLines={1}
         >
           {t('settings_title')}
         </Text>
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
@@ -1127,6 +1133,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: layout.screenPadding,
     paddingBottom: spacing.s3,
     gap: spacing.s3,
+    borderBottomWidth: 1,
+    zIndex: 10,
   },
   backHit: {
     width: 44,

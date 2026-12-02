@@ -193,7 +193,11 @@ export default function KelolaMatkulScreen() {
       <View style={s.topBar}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.back()}
+          accessibilityLabel={tx('Kembali', 'Back')}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(aslab)/(tabs)/lab' as any);
+          }}
           style={({ pressed }) => [s.backBtn, pressed && s.pressed]}
         >
           <ArrowLeft size={20} color={tc.textPrimary} />
@@ -211,6 +215,7 @@ export default function KelolaMatkulScreen() {
       </View>
 
       <ScrollView
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           s.content,
@@ -521,6 +526,10 @@ const buatGaya = (w: ThemeColors) =>
       justifyContent: 'space-between',
       paddingHorizontal: layout.screenPadding,
       paddingVertical: spacing.s3,
+      backgroundColor: w.background,
+      borderBottomWidth: 1,
+      borderBottomColor: w.border,
+      zIndex: 10,
     },
     backBtn: {
       width: 44,

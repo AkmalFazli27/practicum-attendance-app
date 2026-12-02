@@ -2554,14 +2554,85 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const sinkronAsprakKelasFirestore = async (kelasId: string): Promise<void> => {
+    try {
+      const [asprakSnap, sesiSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'keanggotaanKelas'),
+            where('kelasId', '==', kelasId),
+            where('peran', '==', 'asprak'),
+          ),
+        ),
+        getDocs(query(collection(db, 'sesi'), where('kelasId', '==', kelasId))),
+      ]);
+      const daftarAsprak = Array.from(
+        new Set(
+          asprakSnap.docs
+            .map((d) => String(d.data().uid || '').trim())
+            .filter(Boolean),
+        ),
+      );
+
+      const batch = writeBatch(db);
+      let adaTulis = false;
+
+      // firestore.rules mensyaratkan kelasPraktikum.asprakIds berukuran tepat 2.
+      if (daftarAsprak.length >= 2) {
+        batch.update(doc(db, 'kelasPraktikum', kelasId), {
+          asprakIds: daftarAsprak.slice(0, 2),
+          updatedAt: nowLocalISO(),
+        });
+        adaTulis = true;
+      }
+
+      sesiSnap.docs.forEach((docSnap) => {
+        const dataSesi = docSnap.data();
+        const patchSesi: Record<string, any> = { asprakIds: daftarAsprak };
+        if (
+          daftarAsprak.length > 0 &&
+          !daftarAsprak.includes(String(dataSesi.asistenId || ''))
+        ) {
+          patchSesi.asistenId = daftarAsprak[0];
+        }
+        batch.update(docSnap.ref, patchSesi);
+        adaTulis = true;
+      });
+
+      if (adaTulis) {
+        await batch.commit();
+      }
+    } catch {
+      // Sinkronisasi tambahan tidak membatalkan aksi utama keanggotaanKelas.
+    }
+  };
+
   const hapusAnggota = async (kelasId: string, uid: string): Promise<boolean> => {
     if (currentUser?.peran !== 'aslab') return false;
     if (!isFirebaseConfigured) {
       setKeanggotaanLab((prev) => prev.filter((k) => !(k.labId === kelasId && k.uid === uid)));
+      setKelasList((prev) =>
+        prev.map((k) =>
+          k.id === kelasId
+            ? { ...k, asprakIds: (k.asprakIds ?? []).filter((id) => id !== uid) }
+            : k,
+        ),
+      );
+      setSesi((prev) =>
+        prev.map((s) =>
+          s.kelasId === kelasId
+            ? {
+                ...s,
+                asprakIds: (s.asprakIds ?? []).filter((id) => id !== uid),
+              }
+            : s,
+        ),
+      );
       return true;
     }
     try {
       await deleteDoc(doc(db, 'keanggotaanKelas', `${kelasId}_${uid}`));
+      await sinkronAsprakKelasFirestore(kelasId);
       return true;
     } catch (err: any) {
       setError(terjemahkanErrorFirestore(err, 'Gagal mengeluarkan anggota dari kelas.'));
@@ -2929,6 +3000,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         potong.forEach((s) => gagal.push({ baris: s.baris, alasan: kodeGagalTulis(err) }));
       }
     }
+    if (peran === 'asprak' && berhasil > 0) {
+      await sinkronAsprakKelasFirestore(labId);
+    }
     gagal.sort((a, b) => a.baris - b.baris);
     return { berhasil, gagal };
   };
@@ -2957,7 +3031,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      return await runTransaction<{ ok: true } | { ok: false; alasan: string }>(
+      const hasilTx = await runTransaction<
+        { ok: true; peranAnggota: string } | { ok: false; alasan: string }
+      >(
         db,
         async (tx) => {
           const refLama = doc(db, 'keanggotaanKelas', `${dariLabId}_${uid}`);
@@ -2968,18 +3044,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (!tujuan.exists()) return { ok: false, alasan: 'LAB_TUJUAN_TIDAK_DITEMUKAN' };
           if (baru.exists()) return { ok: false, alasan: 'SUDAH_DI_LAB_TUJUAN' };
           if (!lama.exists()) return { ok: false, alasan: 'ANGGOTA_TIDAK_DITEMUKAN' };
+          const peranAnggota = String(lama.data().peran || 'praktikan');
           tx.delete(refLama);
           tx.set(refBaru, {
             kelasId: keLabId,
             mataKuliahId: tujuan.data().mataKuliahId || '',
             mataKuliahNama: tujuan.data().mataKuliahNama || lama.data().mataKuliahNama || '',
             uid,
-            peran: lama.data().peran,
+            peran: peranAnggota,
             createdAt: nowLocalISO(),
           });
-          return { ok: true };
+          return { ok: true, peranAnggota };
         },
       );
+      if (!hasilTx.ok) return hasilTx;
+      if (hasilTx.peranAnggota === 'asprak') {
+        await Promise.all([
+          sinkronAsprakKelasFirestore(dariLabId),
+          sinkronAsprakKelasFirestore(keLabId),
+        ]);
+      }
+      return { ok: true };
     } catch (err: any) {
       return { ok: false, alasan: kodeGagalTulis(err) };
     }
