@@ -18,6 +18,7 @@ import { useSession } from '@/context/SessionContext';
 import { type Sesi } from '@/data/dummy';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
 import { getTileTanggal, titikJam } from '@/utils/format';
+import { waktuMulaiMs } from '@/utils/statusSesi';
 
 type RekapSesi = {
   hadir: number;
@@ -36,9 +37,19 @@ type RingkasanPraktikum = {
 /** Kunci filter memakai id, dengan fallback nama untuk data lama tanpa id. */
 const kunciLab = (s: Sesi) => s.labId || s.lab;
 
-/** Sesi terbaru tampil lebih dulu (tanggal lalu jam mulai, menurun). */
-const bandingkanSesiTerbaru = (a: Sesi, b: Sesi) =>
-  `${b.tanggal} ${b.jamMulai}`.localeCompare(`${a.tanggal} ${a.jamMulai}`);
+/**
+ * Sesi terbaru tampil lebih dulu. Perbandingan memakai waktu lengkap
+ * (tahun, bulan, tanggal, jam) sehingga sesi tahun lalu tidak pernah
+ * menyalip sesi tahun berjalan.
+ */
+const bandingkanSesiTerbaru = (a: Sesi, b: Sesi) => {
+  const waktuA = waktuMulaiMs(a);
+  const waktuB = waktuMulaiMs(b);
+  if (Number.isFinite(waktuA) && Number.isFinite(waktuB)) {
+    return waktuB - waktuA;
+  }
+  return `${b.tanggal} ${b.jamMulai}`.localeCompare(`${a.tanggal} ${a.jamMulai}`);
+};
 
 export default function RekapScreen() {
   const { t } = useTranslation();
