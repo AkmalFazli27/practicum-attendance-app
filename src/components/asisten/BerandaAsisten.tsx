@@ -15,9 +15,12 @@ import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { colors, fontFamily, layout, radius, spacing, type } from '@/theme/tokens';
-import { titikJam } from '@/utils/format';
+import { formatHariTanggalSingkat, titikJam } from '@/utils/format';
 import { SinkronGuard } from './SyncState';
-import { useSesiAsprak } from './useSesiAsprak';
+import {
+  urutkanSesiAsisten,
+  useSesiAsprak,
+} from './useSesiAsprak';
 import { useStatusSesi } from './useStatusSesi';
 
 export function BerandaAsisten() {
@@ -32,6 +35,11 @@ export function BerandaAsisten() {
   if (!currentUser) return null;
 
   const sesiAktif = sesiSaya.find((s) => statusEfektif(s) === 'DIBUKA');
+  // Urutkan ulang tiap render agar sesi yang baru berakhir turun ke bawah.
+  const sesiUrut = [...sesiSaya].sort(urutkanSesiAsisten);
+  // Bila tidak ada yang sedang dibuka, sorot sesi terjadwal terdekat.
+  const sesiBerikut = sesiUrut.find((s) => statusEfektif(s) === 'TERJADWAL');
+  const sesiSorot = sesiAktif ?? sesiBerikut;
   const jumlahAktif = sesiSaya.filter((s) => statusEfektif(s) === 'DIBUKA').length;
   const totalHadir = sesiSaya.reduce(
     (sum, item) => sum + getKehadiranSesi(item.id).length,
@@ -41,11 +49,11 @@ export function BerandaAsisten() {
   const bukaDetail = (id: string) =>
     router.push({ pathname: '/(asisten)/sesi/[id]', params: { id } } as any);
 
-  const hadirSesiAktif = sesiAktif ? getKehadiranSesi(sesiAktif.id).length : 0;
-  const kapasitasAktif = sesiAktif?.kapasitas ?? 32;
-  const persenAktif = Math.min(
+  const hadirSesiSorot = sesiSorot ? getKehadiranSesi(sesiSorot.id).length : 0;
+  const kapasitasSorot = sesiSorot?.kapasitas ?? 32;
+  const persenSorot = Math.min(
     100,
-    Math.max(Math.round((hadirSesiAktif / kapasitasAktif) * 100), 12),
+    Math.max(Math.round((hadirSesiSorot / kapasitasSorot) * 100), 12),
   );
 
   return (
@@ -96,8 +104,8 @@ export function BerandaAsisten() {
             />
           </View>
 
-          {/* 3. Kartu Sesi Berjalan */}
-          {sesiAktif ? (
+          {/* 3. Kartu sesi berjalan / sesi terjadwal terdekat */}
+          {sesiSorot ? (
             <View
               style={[
                 styles.activeSessionCard,
@@ -108,7 +116,9 @@ export function BerandaAsisten() {
               ]}
             >
               <Text style={[styles.kicker, { color: themeColors.textMuted }]}>
-                {t('asprak.ongoingKicker')}
+                {sesiAktif
+                  ? t('asprak.ongoingKicker')
+                  : t('asprak.nextSessionKicker')}
               </Text>
               <View style={styles.activeMainRow}>
                 <View style={styles.activeInfoLeft}>
@@ -119,7 +129,7 @@ export function BerandaAsisten() {
                     ]}
                     numberOfLines={1}
                   >
-                    {sesiAktif.namaPraktikum}
+                    {sesiSorot.namaPraktikum}
                   </Text>
                   <Text
                     style={[
@@ -127,21 +137,24 @@ export function BerandaAsisten() {
                       { color: themeColors.textSecondary },
                     ]}
                   >
-                    {titikJam(sesiAktif.jamMulai)}–{titikJam(sesiAktif.jamSelesai)} ·{' '}
-                    {sesiAktif.lab}
+                    {!sesiAktif
+                      ? `${formatHariTanggalSingkat(sesiSorot.tanggal)} · `
+                      : ''}
+                    {titikJam(sesiSorot.jamMulai)}–{titikJam(sesiSorot.jamSelesai)} ·{' '}
+                    {sesiSorot.lab}
                   </Text>
                 </View>
                 <Text
                   style={[styles.bigCount, { color: themeColors.textPrimary }]}
                 >
-                  {hadirSesiAktif}
+                  {hadirSesiSorot}
                   <Text
                     style={[
                       styles.bigCountSub,
                       { color: themeColors.textMuted },
                     ]}
                   >
-                    /{kapasitasAktif}
+                    /{kapasitasSorot}
                   </Text>
                 </Text>
               </View>
@@ -153,13 +166,13 @@ export function BerandaAsisten() {
                 ]}
               >
                 <View
-                  style={[styles.progressFill, { width: `${persenAktif}%` }]}
+                  style={[styles.progressFill, { width: `${persenSorot}%` }]}
                 />
               </View>
 
               <Tombol
                 variant="primer"
-                onPress={() => bukaDetail(sesiAktif.id)}
+                onPress={() => bukaDetail(sesiSorot.id)}
                 rightIcon={<ArrowRight size={18} color={themeColors.onPrimary} />}
               >
                 {t('asprak.manageSessionBtn')}
@@ -188,7 +201,7 @@ export function BerandaAsisten() {
             />
           ) : (
             <View style={styles.sessionList}>
-              {sesiSaya.slice(0, 3).map((item) => {
+              {sesiUrut.slice(0, 3).map((item) => {
                 const hadirCount = getKehadiranSesi(item.id).length;
                 const pendingIzin = getIzinSesi(item.id).filter(
                   (iz) => iz.status === 'MENUNGGU',
