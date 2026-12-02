@@ -2,16 +2,24 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
 
+import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
-import { colors } from '@/theme/tokens';
 
 export default function AsistenLayout() {
   const { currentUser, loading } = useSession();
+  const { themeColors } = usePreferences();
 
-  if (loading) {
+  // Hanya tampilkan spinner layar penuh saat boot awal sebelum user tersedia;
+  // saat pull-to-refresh jangan pernah unmount Stack/Tabs agar bottom bar & tab aktif tetap utuh.
+  if (loading && !currentUser) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
+      <View
+        style={[
+          styles.loadingContainer,
+          { backgroundColor: themeColors.background },
+        ]}
+      >
+        <ActivityIndicator size="large" color={themeColors.primary} />
       </View>
     );
   }
@@ -28,7 +36,7 @@ export default function AsistenLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: colors.background },
+        contentStyle: { backgroundColor: themeColors.background },
       }}
     />
   );
@@ -39,6 +47,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.background,
   },
 });

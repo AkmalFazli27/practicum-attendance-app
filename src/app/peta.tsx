@@ -51,7 +51,7 @@ export default function PetaScreen() {
   const teks = teksPeta(language);
   const styles = useMemo(() => buatGaya(themeColors), [themeColors]);
 
-  if (loading) {
+  if (loading && !currentUser) {
     return (
       <View style={styles.root}>
         <PetaHeader />

@@ -21,6 +21,7 @@ import { EmptyState, Tombol } from '@/components/ui';
 import { isFirebaseConfigured } from '@/config/firebase';
 import { usePreferences } from '@/context/PreferencesContext';
 import { useSession } from '@/context/SessionContext';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import type { Pembayaran, Sesi, Tagihan } from '@/data/dummy';
 import {
   layout,
@@ -48,6 +49,7 @@ export default function RiwayatPembayaranScreen() {
     error,
     retrySync,
   } = useSession();
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
 
   const { transaksi, tagihanMap, sesiMap } = useMemo(() => {
     const uid = currentUser?.id;
@@ -152,9 +154,10 @@ export default function RiwayatPembayaranScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={loading && transaksi.length > 0}
-            onRefresh={retrySync}
-            tintColor={themeColors.textSecondary}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={themeColors.textPrimary}
+            colors={[themeColors.textPrimary]}
           />
         }
       >

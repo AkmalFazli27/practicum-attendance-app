@@ -10,7 +10,9 @@ export default function PraktikanLayout() {
   const { currentUser, loading } = useSession();
   const { themeColors } = usePreferences();
 
-  if (loading) {
+  // Hanya tampilkan spinner layar penuh saat boot awal sebelum user tersedia;
+  // jangan unmount Stack/Tabs saat pull-to-refresh agar bottom bar & tab aktif tidak hilang.
+  if (loading && !currentUser) {
     return (
       <View
         style={[

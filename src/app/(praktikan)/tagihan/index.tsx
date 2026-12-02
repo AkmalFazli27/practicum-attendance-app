@@ -18,6 +18,7 @@ import { usePembayaranTagihan } from '@/components/praktikan/usePembayaranTagiha
 import { useTagihanPraktikan } from '@/components/praktikan/useTagihanPraktikan';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/context/PreferencesContext';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
   layout,
   radius,
@@ -40,6 +41,7 @@ export default function TagihanScreen() {
     retrySync,
   } = useTagihanPraktikan();
   const { bayar, memproses, galat, clearGalat } = usePembayaranTagihan();
+  const { refreshing, onRefresh } = usePullToRefresh(retrySync);
   const [idProses, setIdProses] = useState<string | null>(null);
 
   const bukaDetail = (id: string) =>
@@ -116,9 +118,10 @@ export default function TagihanScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={loading && daftar.length > 0}
-            onRefresh={retrySync}
-            tintColor={themeColors.textSecondary}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={themeColors.textPrimary}
+            colors={[themeColors.textPrimary]}
           />
         }
       >
