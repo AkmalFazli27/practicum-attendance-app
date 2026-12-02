@@ -46,6 +46,12 @@ export type Sesi = {
   /** uid asprak yang membuka / menutup sesi */
   dibukaOleh?: string;
   ditutupOleh?: string;
+  /**
+   * Epoch ms saat sesi pertama kali dibuka (waktu server terkoreksi).
+   * Menjadi acuan grace period: 15 menit dihitung dari sini, bukan dari jam
+   * jadwal. Sesi lama tanpa field ini memakai `jamMulai` sebagai fallback.
+   */
+  dibukaPada?: number;
 };
 
 export type SesiInput = {
